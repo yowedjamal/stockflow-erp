@@ -1,13 +1,14 @@
 //! Caisse — till session open/close with gap report (was OP_CAISSE + ETAT_ClotCA).
 
 use gpui::{
-    div, px, rgb, white, AppContext, AsyncApp, Context, Entity, InteractiveElement, IntoElement,
+    div, px, rgb, AppContext, AsyncApp, Context, Entity, InteractiveElement, IntoElement,
     MouseButton, ParentElement, Render, Styled, WeakEntity, Window,
 };
 use serde_json::json;
 
 use crate::api::Client;
 use crate::input::TextInput;
+use crate::ui::{button, c, card, cell_text, field, money, status_line, title, Kind};
 
 struct Till {
     id: String,
@@ -31,7 +32,7 @@ impl TillView {
             tills: Vec::new(),
             till_idx: 0,
             session: None,
-            amount_input: cx.new(|cx| TextInput::new("Montant", cx).numeric(true)),
+            amount_input: cx.new(|cx| TextInput::new("ex. 10000", cx).numeric(true)),
             status: "Chargement…".into(),
             gap_report: String::new(),
         };
@@ -67,9 +68,10 @@ impl TillView {
                     _ => None,
                 };
                 this.status = if this.tills.is_empty() {
-                    "Aucune caisse configurée — créez-en une dans les données de base".into()
+                    "⚠ Aucune caisse n'est configurée. Demandez à l'administrateur d'en créer une."
+                        .into()
                 } else {
-                    format!("{} caisse(s)", this.tills.len())
+                    String::new()
                 };
                 cx.notify();
             })
@@ -83,18 +85,34 @@ impl TillView {
             return;
         };
         let api = self.client.clone();
+        if self
+            .amount_input
+            .read(cx)
+            .text
+            .trim()
+            .parse::<f64>()
+            .is_err()
+        {
+            self.status =
+                "⚠ Écrivez le fond de caisse (mettez 0 s'il n'y a pas d'argent au départ).".into();
+            cx.notify();
+            return;
+        }
         let body = json!({
             "till_id": till.id,
             "opening_float": self.amount_input.read(cx).text.parse::<f64>().unwrap_or_default(),
         });
-        self.status = "Ouverture…".into();
+        self.status = "Ouverture en cours…".into();
         cx.notify();
         cx.spawn(async move |this: WeakEntity<TillView>, cx: &mut AsyncApp| {
             let r = api.post("/till-sessions", body).await;
             this.update(cx, |this, cx| {
                 this.status = match r {
-                    Ok(_) => "Session ouverte".into(),
-                    Err(e) => format!("Erreur : {e}"),
+                    Ok(_) => {
+                        this.amount_input.update(cx, |i, cx| i.set_text("", cx));
+                        "✓ Caisse ouverte. Bonne journée !".into()
+                    }
+                    Err(e) => crate::ui::friendly_error(&e),
                 };
                 this.refresh(cx);
                 cx.notify();
@@ -106,12 +124,24 @@ impl TillView {
 
     fn close(&mut self, cx: &mut Context<Self>) {
         let Some((id, _)) = &self.session else { return };
+        if self
+            .amount_input
+            .read(cx)
+            .text
+            .trim()
+            .parse::<f64>()
+            .is_err()
+        {
+            self.status = "⚠ Écrivez l'argent compté dans le tiroir avant de fermer.".into();
+            cx.notify();
+            return;
+        }
         let api = self.client.clone();
         let body = json!({
             "counted": self.amount_input.read(cx).text.parse::<f64>().unwrap_or_default(),
         });
         let id = id.clone();
-        self.status = "Clôture…".into();
+        self.status = "Fermeture en cours…".into();
         cx.notify();
         cx.spawn(async move |this: WeakEntity<TillView>, cx: &mut AsyncApp| {
             let r = api.post(&format!("/till-sessions/{id}/close"), body).await;
@@ -119,15 +149,16 @@ impl TillView {
                 match r {
                     Ok(v) => {
                         this.gap_report = format!(
-                            "Attendu : {} · Compté : {} · Écart : {}",
-                            v["expected"].as_str().unwrap_or("?"),
-                            v["counted"].as_str().unwrap_or("?"),
-                            v["gap"].as_str().unwrap_or("?"),
+                            "Attendu : {} FCFA  ·  Compté : {} FCFA  ·  Écart : {} FCFA",
+                            money(v["expected"].as_str().unwrap_or("0")),
+                            money(v["counted"].as_str().unwrap_or("0")),
+                            money(v["gap"].as_str().unwrap_or("0")),
                         );
-                        this.status = "Session clôturée".into();
+                        this.status = "✓ Caisse fermée.".into();
                         this.session = None;
+                        this.amount_input.update(cx, |i, cx| i.set_text("", cx));
                     }
-                    Err(e) => this.status = format!("Erreur : {e}"),
+                    Err(e) => this.status = crate::ui::friendly_error(&e),
                 }
                 cx.notify();
             })
@@ -139,111 +170,95 @@ impl TillView {
 
 impl Render for TillView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let session_label = match &self.session {
-            Some((_, opened)) => format!("Session ouverte depuis {opened}"),
-            None => "Aucune session ouverte".to_string(),
-        };
-        let till_label = self
-            .tills
-            .get(self.till_idx)
-            .map(|t| t.label.clone())
-            .unwrap_or_else(|| "—".into());
+        let open = self.session.is_some();
+
+        let mut tills = div().flex().flex_wrap().gap_2();
+        for (i, t) in self.tills.iter().enumerate() {
+            let sel = i == self.till_idx;
+            tills = tills.child(
+                button(
+                    ("till", i),
+                    if sel {
+                        format!("● {}", t.label)
+                    } else {
+                        format!("○ {}", t.label)
+                    },
+                    if sel { Kind::Primary } else { Kind::Secondary },
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _e, _w, cx| {
+                        this.till_idx = i;
+                        cx.notify();
+                    }),
+                ),
+            );
+        }
+
+        let mut panel = card().child(
+            div()
+                .text_xl()
+                .text_color(rgb(if open { c::OK } else { c::MUTED }))
+                .child(match &self.session {
+                    Some((_, opened)) => format!(
+                        "La caisse est ouverte depuis le {}",
+                        cell_text("opened_at", &serde_json::Value::String(opened.clone()))
+                    ),
+                    None => "La caisse est fermée".to_string(),
+                }),
+        );
+
+        if !open {
+            panel = panel
+                .child(field("Quelle caisse ?", None, tills))
+                .child(field(
+                    "Fond de caisse (FCFA)",
+                    Some("L'argent que vous mettez dans le tiroir pour commencer la journée (par exemple 10000)."),
+                    div().w(px(260.)).child(self.amount_input.clone()),
+                ))
+                .child(
+                    button("till-open", "Ouvrir la caisse", Kind::Primary)
+                        .w(px(220.))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _e, _w, cx| this.open(cx)),
+                        ),
+                );
+        } else {
+            panel = panel
+                .child(field(
+                    "Argent compté dans le tiroir (FCFA)",
+                    Some("En fin de journée, comptez tout l'argent du tiroir et écrivez le total ici. Le logiciel calcule l'écart."),
+                    div().w(px(260.)).child(self.amount_input.clone()),
+                ))
+                .child(
+                    button("till-close", "Fermer la caisse", Kind::Danger)
+                        .w(px(220.))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _e, _w, cx| this.close(cx)),
+                        ),
+                );
+        }
+        if !self.gap_report.is_empty() {
+            panel = panel.child(
+                div()
+                    .text_lg()
+                    .text_color(rgb(c::OK))
+                    .child(self.gap_report.clone()),
+            );
+        }
 
         div()
             .size_full()
             .flex()
             .flex_col()
             .gap_4()
-            .child(div().text_xl().child("Caisse"))
-            .child(
-                div()
-                    .p_4()
-                    .rounded_md()
-                    .bg(rgb(0x141a22))
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .child(div().child(session_label))
-                    .child(
-                        div()
-                            .flex()
-                            .gap_3()
-                            .items_center()
-                            .child(div().text_sm().text_color(rgb(0x8b949e)).child("Caisse :"))
-                            .child(
-                                div()
-                                    .id("till-cycle")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_md()
-                                    .bg(rgb(0x30363d))
-                                    .cursor_pointer()
-                                    .child(format!("{} ▶", till_label))
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(|this, _e, _w, cx| {
-                                            if !this.tills.is_empty() {
-                                                this.till_idx =
-                                                    (this.till_idx + 1) % this.tills.len();
-                                                cx.notify();
-                                            }
-                                        }),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .gap_3()
-                            .items_center()
-                            .child(div().w(px(200.)).child(self.amount_input.clone()))
-                            .child(
-                                div()
-                                    .id("till-open")
-                                    .px_3()
-                                    .py_1p5()
-                                    .rounded_md()
-                                    .bg(rgb(0x2f81f7))
-                                    .text_color(white())
-                                    .cursor_pointer()
-                                    .child("Ouvrir (fond de caisse)")
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(|this, _e, _w, cx| {
-                                            this.open(cx);
-                                        }),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .id("till-close")
-                                    .px_3()
-                                    .py_1p5()
-                                    .rounded_md()
-                                    .bg(rgb(0x5c1f1f))
-                                    .text_color(white())
-                                    .cursor_pointer()
-                                    .child("Clôturer (compté)")
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(|this, _e, _w, cx| {
-                                            this.close(cx);
-                                        }),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(0x6fd08c))
-                            .child(self.gap_report.clone()),
-                    ),
-            )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(0x8b949e))
-                    .child(self.status.clone()),
-            )
+            .child(title(
+                "Caisse",
+                Some("Ouvrir la caisse le matin, la fermer le soir"),
+            ))
+            .child(panel)
+            .child(status_line(&self.status))
     }
 }

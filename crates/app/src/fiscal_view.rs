@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use crate::api::Client;
 use crate::input::TextInput;
+use crate::ui::{field, status_line, title};
 
 pub struct FiscalView {
     client: Client,
@@ -48,9 +49,10 @@ impl FiscalView {
     pub fn new(client: Client, cx: &mut Context<Self>) -> Self {
         let mut view = FiscalView {
             client,
-            ifu_input: cx.new(|cx| TextInput::new("IFU (13 chiffres)", cx)),
+            ifu_input: cx.new(|cx| TextInput::new("13 chiffres", cx)),
             endpoint_input: cx.new(|cx| TextInput::new("https://api.impots.bj/sygmef-emcf", cx)),
-            token_input: cx.new(|cx| TextInput::new("Token JWT e-MCeF", cx).masked(true)),
+            token_input: cx
+                .new(|cx| TextInput::new("Collez ici la clé reçue de la DGI", cx).masked(true)),
             enabled: false,
             auto_normalize: false,
             status: "Chargement…".into(),
@@ -83,7 +85,8 @@ impl FiscalView {
                                 s["token_tail"].as_str().unwrap_or("")
                             )
                         } else {
-                            "Aucun token — configurez IFU + token ci-dessous".into()
+                            "Aucune clé enregistrée. Renseignez l'IFU et la clé d'accès ci-dessous."
+                                .into()
                         };
                     }
                     if let Ok(t) = tests {
@@ -135,7 +138,7 @@ impl FiscalView {
                 this.update(cx, |this, cx| {
                     this.status = match r {
                         Ok(_) => "Paramètres enregistrés".into(),
-                        Err(e) => format!("Erreur : {e}"),
+                        Err(e) => crate::ui::friendly_error(&e),
                     };
                     cx.notify();
                 })
@@ -155,7 +158,7 @@ impl FiscalView {
                 this.update(cx, |this, cx| {
                     this.emcf_status = match r {
                         Ok(v) => format!(
-                            "e-MCeF OK — IFU {} · NIM {} · token valide jusqu'au {}",
+                            "✓ Connexion réussie — IFU {} · machine {} · clé valable jusqu'au {}",
                             v["ifu"].as_str().unwrap_or("?"),
                             v["nim"].as_str().unwrap_or("?"),
                             v["tokenValid"].as_str().unwrap_or("?"),
@@ -204,10 +207,10 @@ impl FiscalView {
                                         .spawn();
                                     format!("Déclaration générée : {}", path.display())
                                 }
-                                Err(e) => format!("Erreur fichier : {e}"),
+                                Err(e) => format!("⚠ Impossible d'enregistrer le fichier : {e}"),
                             }
                         }
-                        Err(e) => format!("Erreur : {e}"),
+                        Err(e) => crate::ui::friendly_error(&e),
                     };
                     _cx.notify();
                 })
@@ -223,18 +226,23 @@ impl Render for FiscalView {
         let mut tests_col = div().flex().flex_col().gap_1();
         for (n, typ, st, code) in &self.tests {
             let color = match st.as_str() {
-                "done" => rgb(0x6fd08c),
-                "failed" => rgb(0xe06c75),
-                _ => rgb(0x8b949e),
+                "done" => rgb(0x3fb950),
+                "failed" => rgb(0xf85149),
+                _ => rgb(0x9aa4af),
+            };
+            let st_fr = match st.as_str() {
+                "done" => "Réussi",
+                "failed" => "Échec",
+                "running" => "En cours",
+                _ => "En attente",
             };
             tests_col = tests_col.child(
                 div()
                     .flex()
                     .gap_4()
-                    .text_sm()
                     .child(div().w(px(60.)).child(format!("#{n}")))
                     .child(div().w(px(60.)).child(typ.clone()))
-                    .child(div().w(px(100.)).text_color(color).child(st.clone()))
+                    .child(div().w(px(100.)).text_color(color).child(st_fr))
                     .child(div().child(code.clone())),
             );
         }
@@ -244,7 +252,7 @@ impl Render for FiscalView {
             .flex()
             .flex_col()
             .gap_4()
-            .child(div().text_xl().child("Fiscalité — e-MCeF"))
+            .child(title("Fiscalité — factures certifiées DGI", Some("Obligatoire pour émettre des factures légales au Bénin. Gratuit, sans licence.")))
             .child(
                 div()
                     .flex()
@@ -253,22 +261,31 @@ impl Render for FiscalView {
                     .p_4()
                     .rounded_md()
                     .bg(rgb(0x141a22))
-                    .child(div().text_sm().text_color(rgb(0x8b949e)).child(
-                        "Enregistrement de votre entreprise auprès de la DGI — gratuit, sans licence.",
-                    ))
-                    .child(div().w(px(320.)).child(self.ifu_input.clone()))
-                    .child(div().w(px(320.)).child(self.endpoint_input.clone()))
-                    .child(div().w(px(320.)).child(self.token_input.clone()))
+                    .child(div().w(px(480.)).child(field(
+                        "IFU de l'entreprise",
+                        Some("13 chiffres, identique à celui de votre fiche entreprise"),
+                        self.ifu_input.clone(),
+                    )))
+                    .child(div().w(px(480.)).child(field(
+                        "Adresse du serveur DGI",
+                        Some("Gardez l'adresse proposée, sauf indication contraire de la DGI"),
+                        self.endpoint_input.clone(),
+                    )))
+                    .child(div().w(px(480.)).child(field(
+                        "Clé d'accès (token)",
+                        Some("Reçue de la DGI à l'enregistrement. Elle est stockée de façon sécurisée et n'est plus jamais affichée en entier."),
+                        self.token_input.clone(),
+                    )))
                     .child(
                         div()
                             .flex()
                             .gap_3()
                             .child(btn("tog-enabled",
-                                if self.enabled { "Certification : ON" } else { "Certification : OFF" },
+                                if self.enabled { "✓ Certification DGI activée" } else { "Certification DGI désactivée" },
                                 self.enabled, cx,
                                 |this, cx| { this.enabled = !this.enabled; cx.notify(); }))
                             .child(btn("tog-auto",
-                                if self.auto_normalize { "Normalisation auto : ON" } else { "Normalisation auto : OFF" },
+                                if self.auto_normalize { "✓ Certifier chaque facture automatiquement" } else { "Certification manuelle (bouton sur la facture)" },
                                 self.auto_normalize, cx,
                                 |this, cx| { this.auto_normalize = !this.auto_normalize; cx.notify(); })),
                     )
@@ -277,20 +294,20 @@ impl Render for FiscalView {
                             .flex()
                             .gap_3()
                             .child(btn("fiscal-save", "Enregistrer", true, cx, |this, cx| this.save(cx)))
-                            .child(btn("fiscal-probe", "Tester la connexion", false, cx, |this, cx| this.probe(cx))),
+                            .child(btn("fiscal-probe", "Vérifier ma clé d'accès", false, cx, |this, cx| this.probe(cx))),
                     )
-                    .child(div().text_sm().text_color(rgb(0x8b949e)).child(self.status.clone()))
-                    .child(div().text_sm().text_color(rgb(0x6fd08c)).child(self.emcf_status.clone())),
+                    .child(status_line(&self.status))
+                    .child(div().text_color(rgb(0x3fb950)).child(self.emcf_status.clone())),
             )
             .child(
                 div()
                     .flex()
                     .gap_3()
-                    .child(btn("run-tests", "Lancer les 20 tests (annexe 2)", false, cx,
+                    .child(btn("run-tests", "Lancer les 20 tests obligatoires", false, cx,
                         |this, cx| this.run_tests(cx)))
-                    .child(btn("gen-decl", "Générer l'auto-déclaration", false, cx,
+                    .child(btn("gen-decl", "Préparer le dossier d'auto-déclaration", false, cx,
                         |this, cx| this.declaration(cx)))
-                    .child(btn("refresh-fiscal", "Rafraîchir", false, cx,
+                    .child(btn("refresh-fiscal", "Actualiser", false, cx,
                         |this, cx| this.refresh_all(cx))),
             )
             .child(tests_col)

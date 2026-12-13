@@ -1,20 +1,28 @@
-//! Minimal text input — gpui ships no widgets, so fields are hand-rolled:
-//! focus handle + key_down capture (chars, backspace, enter→Submit event).
+//! Text input — gpui ships no widgets, so fields are hand-rolled:
+//! focus handle + key_down capture. Supports Tab / Shift+Tab, Ctrl+V paste,
+//! Ctrl+A (select all, next key replaces), Esc, Enter→Submit.
 
 use gpui::{
-    div, rgb, Context, EventEmitter, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
-    MouseButton, ParentElement, Render, Styled, Window,
+    div, px, rgb, Context, EventEmitter, FocusHandle, InteractiveElement, IntoElement,
+    KeyDownEvent, MouseButton, ParentElement, Render, Styled, Window,
 };
+
+use crate::ui::c;
 
 /// Emitted when Enter is pressed while the input is focused.
 pub struct Submit;
+/// Emitted when Escape is pressed while the input is focused.
+pub struct Cancel;
+/// Emitted after every edit of the text.
+pub struct Changed;
 
 pub struct TextInput {
     pub text: String,
     placeholder: String,
     masked: bool,
     numeric: bool,
-    focus: FocusHandle,
+    select_all: bool,
+    pub focus: FocusHandle,
 }
 
 impl TextInput {
@@ -24,7 +32,8 @@ impl TextInput {
             placeholder: placeholder.to_string(),
             masked: false,
             numeric: false,
-            focus: cx.focus_handle(),
+            select_all: false,
+            focus: cx.focus_handle().tab_stop(true),
         }
     }
 
@@ -38,67 +47,108 @@ impl TextInput {
         self
     }
 
-    fn handle_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
-        let key = ev.keystroke.key.as_str();
-        match key {
-            "enter" => cx.emit(Submit),
-            "backspace" => {
-                self.text.pop();
+    pub fn set_text(&mut self, s: impl Into<String>, cx: &mut Context<Self>) {
+        self.text = s.into();
+        self.select_all = false;
+        cx.notify();
+    }
+
+    fn accepts(&self, c: char) -> bool {
+        !c.is_control() && (!self.numeric || c.is_ascii_digit() || ".-".contains(c))
+    }
+
+    fn insert(&mut self, s: &str) {
+        if self.select_all {
+            self.text.clear();
+            self.select_all = false;
+        }
+        for c in s.chars() {
+            let c = if self.numeric && c == ',' { '.' } else { c };
+            if self.accepts(c) {
+                self.text.push(c);
             }
-            "tab" | "escape" | "shift" | "control" | "alt" => return,
+        }
+    }
+
+    fn handle_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let m = &ev.keystroke.modifiers;
+        let key = ev.keystroke.key.as_str();
+        let ctrl = m.control || m.platform;
+        match key {
+            "enter" => {
+                cx.emit(Submit);
+                return;
+            }
+            "escape" => {
+                cx.emit(Cancel);
+                return;
+            }
+            "tab" => {
+                if m.shift {
+                    window.focus_prev();
+                } else {
+                    window.focus_next();
+                }
+                return;
+            }
+            "backspace" => {
+                if self.select_all {
+                    self.text.clear();
+                    self.select_all = false;
+                } else {
+                    self.text.pop();
+                }
+            }
+            "a" if ctrl => self.select_all = !self.text.is_empty(),
+            "v" if ctrl => {
+                if let Some(t) = cx.read_from_clipboard().and_then(|c| c.text()) {
+                    self.insert(t.lines().next().unwrap_or("").trim());
+                }
+            }
+            "shift" | "control" | "alt" | "platform" => return,
+            _ if ctrl => return,
             _ => {
                 if let Some(ch) = &ev.keystroke.key_char {
-                    for c in ch.chars() {
-                        if !c.is_control()
-                            && (!self.numeric || c.is_ascii_digit() || ".-".contains(c))
-                        {
-                            self.text.push(c);
-                        }
-                    }
+                    self.insert(ch);
                 }
             }
         }
+        cx.emit(Changed);
         cx.notify();
     }
 }
 
 impl EventEmitter<Submit> for TextInput {}
+impl EventEmitter<Cancel> for TextInput {}
+impl EventEmitter<Changed> for TextInput {}
 
 impl Render for TextInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.focus.is_focused(window);
-        let display = if self.text.is_empty() {
-            self.placeholder.clone()
-        } else if self.masked {
+        let display = if self.masked {
             "•".repeat(self.text.chars().count())
         } else {
             self.text.clone()
         };
-        let content = if focused && !self.text.is_empty() {
+        let empty = self.text.is_empty();
+        let shown = if empty && !focused {
+            self.placeholder.clone()
+        } else if focused && !self.select_all {
             format!("{display}▏")
-        } else if focused {
-            "▏".to_string()
         } else {
             display
         };
         div()
             .track_focus(&self.focus)
             .w_full()
+            .min_h(px(40.))
             .px_3()
             .py_2()
             .rounded_md()
-            .bg(rgb(0x1c2128))
+            .bg(rgb(c::FIELD))
             .border_1()
-            .border_color(if focused {
-                rgb(0x2f81f7)
-            } else {
-                rgb(0x30363d)
-            })
-            .text_color(if self.text.is_empty() {
-                rgb(0x8b949e)
-            } else {
-                rgb(0xe6e6e6)
-            })
+            .border_color(rgb(if focused { c::ACCENT } else { c::BORDER }))
+            .text_color(rgb(if empty { c::MUTED } else { c::TEXT }))
             .cursor_text()
             .on_mouse_down(
                 MouseButton::Left,
@@ -106,7 +156,11 @@ impl Render for TextInput {
                     window.focus(&this.focus);
                 }),
             )
-            .on_key_down(cx.listener(|this, ev, _w, cx| this.handle_key(ev, cx)))
-            .child(content)
+            .on_key_down(cx.listener(|this, ev, w, cx| this.handle_key(ev, w, cx)))
+            .child(if self.select_all && !empty {
+                div().bg(rgb(c::ACCENT_DIM)).child(shown)
+            } else {
+                div().child(shown)
+            })
     }
 }

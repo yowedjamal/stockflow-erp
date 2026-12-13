@@ -3,7 +3,7 @@
 //! to-delivery, mark-delivered). Replaces the legacy FEN_* document windows.
 
 use gpui::{
-    div, px, rgb, white, AppContext, AsyncApp, Context, Entity, InteractiveElement, IntoElement,
+    div, px, rgb, AppContext, AsyncApp, Context, Entity, InteractiveElement, IntoElement,
     MouseButton, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled,
     WeakEntity, Window,
 };
@@ -11,6 +11,10 @@ use serde_json::{Map, Value};
 
 use crate::api::Client;
 use crate::input::TextInput;
+use crate::ui::{
+    button, c, cell_text, column_hidden, column_label, column_rank, friendly_error, status_line,
+    Kind,
+};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Tab {
@@ -55,13 +59,13 @@ enum Action {
 impl Action {
     fn label(&self) -> &'static str {
         match self {
-            Action::Normalize => "Normaliser",
-            Action::CreditNote => "Créer un avoir",
-            Action::Void => "Annuler",
+            Action::Normalize => "Certifier auprès de la DGI",
+            Action::CreditNote => "Faire un avoir (corriger)",
+            Action::Void => "Annuler le document",
             Action::ToOrder => "→ Commande",
             Action::ToInvoice => "→ Facture",
             Action::ToDelivery => "→ Bon de livraison",
-            Action::Delivered => "Marquer livré",
+            Action::Delivered => "Marquer comme livré",
         }
     }
     fn path(&self, id: &str) -> String {
@@ -84,6 +88,7 @@ pub struct DocBrowser {
     detail: Option<(String, Value)>, // (doc id, detail json)
     detail_lines: Vec<Map<String, Value>>,
     void_reason: Entity<TextInput>,
+    confirm_void: bool,
     status: String,
 }
 
@@ -95,7 +100,8 @@ impl DocBrowser {
             rows: Vec::new(),
             detail: None,
             detail_lines: Vec::new(),
-            void_reason: cx.new(|cx| TextInput::new("Motif d'annulation", cx)),
+            void_reason: cx.new(|cx| TextInput::new("ex. erreur de saisie", cx)),
+            confirm_void: false,
             status: String::new(),
         };
         view.load(cx);
@@ -118,9 +124,9 @@ impl DocBrowser {
                                 .into_iter()
                                 .filter_map(|x| x.as_object().cloned())
                                 .collect();
-                            this.status = format!("{} documents", this.rows.len());
+                            this.status = String::new();
                         }
-                        Err(e) => this.status = format!("Erreur : {e}"),
+                        Err(e) => this.status = friendly_error(&e),
                     }
                     cx.notify();
                 })
@@ -163,6 +169,20 @@ impl DocBrowser {
 
     fn act(&mut self, action: Action, cx: &mut Context<Self>) {
         let Some((id, _)) = &self.detail else { return };
+        if matches!(action, Action::Void) {
+            if !self.confirm_void {
+                self.confirm_void = true;
+                self.status = "⚠ Cette action est définitive. Écrivez le motif, puis cliquez sur « Oui, annuler ».".into();
+                cx.notify();
+                return;
+            }
+            if self.void_reason.read(cx).text.trim().is_empty() {
+                self.status = "⚠ Écrivez le motif de l'annulation avant de confirmer.".into();
+                cx.notify();
+                return;
+            }
+        }
+        self.confirm_void = false;
         let api = self.client.clone();
         let id = id.clone();
         let mut path = action.path(&id);
@@ -173,10 +193,10 @@ impl DocBrowser {
                 }
                 serde_json::json!({"reason": self.void_reason.read(cx).text})
             }
-            Action::ToInvoice => serde_json::json!({"type_prefix": "FA", "aib_applies": true}),
+            Action::ToInvoice => serde_json::json!({"type_prefix": "FA", "aib_applies": false}),
             _ => serde_json::json!({}),
         };
-        self.status = "…".into();
+        self.status = "En cours…".into();
         cx.notify();
         cx.spawn(
             async move |this: WeakEntity<DocBrowser>, cx: &mut AsyncApp| {
@@ -186,14 +206,14 @@ impl DocBrowser {
                         Ok(v) => {
                             let num = v["number"].as_str().unwrap_or("");
                             this.status = if num.is_empty() {
-                                "OK".into()
+                                "✓ Fait.".into()
                             } else {
-                                format!("→ {num}")
+                                format!("✓ Créé : {num}")
                             };
                             this.detail = None;
                             this.load(cx);
                         }
-                        Err(e) => this.status = format!("Erreur : {e}"),
+                        Err(e) => this.status = friendly_error(&e),
                     }
                     cx.notify();
                 })
@@ -204,7 +224,16 @@ impl DocBrowser {
     }
 
     fn actions_for(&self) -> Vec<Action> {
+        let st = self
+            .detail
+            .as_ref()
+            .and_then(|(_, d)| d["status"].as_str())
+            .unwrap_or_default();
+        if st == "voided" {
+            return Vec::new();
+        }
         match self.tab {
+            Tab::Invoices if st == "normalized" => vec![Action::CreditNote, Action::Void],
             Tab::Invoices => vec![Action::Normalize, Action::CreditNote, Action::Void],
             Tab::Quotes => vec![Action::ToOrder],
             Tab::Orders => vec![Action::ToDelivery, Action::ToInvoice],
@@ -220,23 +249,26 @@ impl Render for DocBrowser {
         for (i, t) in Tab::ALL.iter().enumerate() {
             let active = *t == self.tab;
             tabs = tabs.child(
-                div()
-                    .id(("tab", i))
-                    .px_3()
-                    .py_1()
-                    .rounded_md()
-                    .bg(if active { rgb(0x2f81f7) } else { rgb(0x30363d) })
-                    .cursor_pointer()
-                    .child(t.label())
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _e, _w, cx| {
-                            this.tab = *t;
-                            this.detail = None;
-                            this.load(cx);
-                            cx.notify();
-                        }),
-                    ),
+                button(
+                    ("tab", i),
+                    t.label(),
+                    if active {
+                        Kind::Primary
+                    } else {
+                        Kind::Secondary
+                    },
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _e, _w, cx| {
+                        this.tab = *t;
+                        this.detail = None;
+                        this.confirm_void = false;
+                        this.status = String::new();
+                        this.load(cx);
+                        cx.notify();
+                    }),
+                ),
             );
         }
 
@@ -283,8 +315,16 @@ impl Render for DocBrowser {
                     .flex()
                     .gap_3()
                     .child(div().w(px(120.)).child(num))
-                    .child(div().w(px(100.)).child(date))
-                    .child(div().text_color(rgb(0x8b949e)).child(st))
+                    .child(
+                        div()
+                            .w(px(100.))
+                            .child(cell_text("date", &Value::String(date))),
+                    )
+                    .child(
+                        div()
+                            .text_color(rgb(c::MUTED))
+                            .child(cell_text("status", &Value::String(st))),
+                    )
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _e, _w, cx| {
@@ -297,65 +337,84 @@ impl Render for DocBrowser {
         // detail pane
         let mut detail_pane = div().flex_1().flex().flex_col().gap_3();
         if let Some((_, doc)) = &self.detail {
-            let mut fields = div().flex().flex_col().gap_1().text_sm();
-            for (k, v) in doc.as_object().cloned().unwrap_or_default() {
-                if matches!(k.as_str(), "id" | "client_id" | "type_id" | "created_by") {
+            let mut fields = div().flex().flex_col().gap_1();
+            let mut entries: Vec<(String, Value)> = doc
+                .as_object()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .collect();
+            entries.sort_by_key(|(k, _)| column_rank(k));
+            for (k, v) in entries {
+                if column_hidden(&k) {
                     continue;
                 }
-                let val = match v {
-                    Value::String(s) => s,
-                    other => other.to_string(),
-                };
                 fields = fields.child(
                     div()
                         .flex()
                         .gap_2()
-                        .child(div().w(px(150.)).text_color(rgb(0x8b949e)).child(k))
-                        .child(div().child(val)),
+                        .child(
+                            div()
+                                .w(px(150.))
+                                .text_color(rgb(c::MUTED))
+                                .child(column_label(&k)),
+                        )
+                        .child(div().child(cell_text(&k, &v))),
                 );
             }
             detail_pane = detail_pane.child(fields);
             for l in &self.detail_lines {
                 let line = format!(
-                    "{} × {} @ {} ({})",
-                    l.get("quantity").and_then(|v| v.as_str()).unwrap_or(""),
+                    "{} × {}  ·  {} FCFA HT  ·  taxe {}",
+                    l.get("quantity")
+                        .map(|v| cell_text("quantity", v))
+                        .unwrap_or_default(),
                     l.get("label").and_then(|v| v.as_str()).unwrap_or(""),
-                    l.get("unit_price").and_then(|v| v.as_str()).unwrap_or(""),
+                    l.get("unit_price")
+                        .map(|v| cell_text("unit_price_money_price", v))
+                        .unwrap_or_default(),
                     l.get("tax_group")
-                        .and_then(|v| v.as_str())
+                        .map(|v| cell_text("tax_group", v))
                         .unwrap_or_default(),
                 );
-                detail_pane =
-                    detail_pane.child(div().text_sm().text_color(rgb(0x8b949e)).child(line));
+                detail_pane = detail_pane.child(div().text_color(rgb(c::MUTED)).child(line));
             }
             let mut actions = div().flex().gap_2().flex_wrap();
             for a in self.actions_for() {
+                let is_void = matches!(a, Action::Void);
+                let label = if is_void && self.confirm_void {
+                    "Oui, annuler"
+                } else {
+                    a.label()
+                };
                 actions = actions.child(
-                    div()
-                        .id(SharedString::from(a.label()))
-                        .px_3()
-                        .py_1p5()
-                        .rounded_md()
-                        .bg(rgb(0x2f81f7))
-                        .text_color(white())
-                        .cursor_pointer()
-                        .child(a.label())
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _e, _w, cx| {
-                                this.act(a, cx);
-                            }),
-                        ),
+                    button(
+                        SharedString::from(a.label()),
+                        label,
+                        if is_void { Kind::Danger } else { Kind::Primary },
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _e, _w, cx| {
+                            this.act(a, cx);
+                        }),
+                    ),
                 );
             }
             detail_pane = detail_pane.child(actions);
-            detail_pane = detail_pane.child(div().w(px(220.)).child(self.void_reason.clone()));
+            if self.confirm_void {
+                detail_pane = detail_pane.child(div().w(px(360.)).child(crate::ui::field(
+                    "Motif de l'annulation *",
+                    None,
+                    self.void_reason.clone(),
+                )));
+            }
         } else {
             detail_pane = detail_pane.child(
                 div()
                     .text_sm()
                     .text_color(rgb(0x8b949e))
-                    .child("Sélectionnez un document"),
+                    .child("Cliquez sur un document dans la liste pour voir son détail et les actions possibles."),
             );
         }
 
@@ -374,11 +433,6 @@ impl Render for DocBrowser {
                     .child(list)
                     .child(detail_pane),
             )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(0x8b949e))
-                    .child(self.status.clone()),
-            )
+            .child(status_line(&self.status))
     }
 }

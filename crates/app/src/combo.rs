@@ -1,0 +1,180 @@
+//! Searchable picker: click, type a few letters, click the match (or Enter).
+//! Replaces ◀ ▶ cycling, which is unusable past a handful of entries.
+
+use gpui::{
+    deferred, div, px, rgb, AppContext, Context, Entity, EventEmitter, InteractiveElement,
+    IntoElement, MouseButton, ParentElement, Render, Styled, Subscription, Window,
+};
+
+use crate::input::{Cancel, Changed, Submit, TextInput};
+use crate::ui::c;
+
+pub struct Picked(pub usize);
+
+const MAX_SHOWN: usize = 8;
+
+pub struct Combo {
+    placeholder: String,
+    items: Vec<String>,
+    selected: Option<usize>,
+    open: bool,
+    filter: Entity<TextInput>,
+    _subs: Vec<Subscription>,
+}
+
+impl Combo {
+    pub fn new(placeholder: &str, cx: &mut Context<Self>) -> Self {
+        let filter = cx.new(|cx| TextInput::new("Tapez pour chercher…", cx));
+        let subs = vec![
+            cx.subscribe(&filter, |this, _e, _s: &Submit, cx| {
+                if let Some(&i) = this.matches(cx).first() {
+                    this.pick(i, cx);
+                }
+            }),
+            cx.subscribe(&filter, |this, _e, _s: &Cancel, cx| {
+                this.open = false;
+                cx.notify();
+            }),
+            cx.subscribe(&filter, |_this, _e, _s: &Changed, cx| cx.notify()),
+        ];
+        Combo {
+            placeholder: placeholder.to_string(),
+            items: Vec::new(),
+            selected: None,
+            open: false,
+            filter,
+            _subs: subs,
+        }
+    }
+
+    pub fn set_items(&mut self, items: Vec<String>, cx: &mut Context<Self>) {
+        self.items = items;
+        if self.selected.is_some_and(|i| i >= self.items.len()) {
+            self.selected = None;
+        }
+        cx.notify();
+    }
+
+    pub fn selected(&self) -> Option<usize> {
+        self.selected
+    }
+
+    fn matches(&self, cx: &Context<Self>) -> Vec<usize> {
+        let q = self.filter.read(cx).text.to_lowercase();
+        let words: Vec<&str> = q.split_whitespace().collect();
+        self.items
+            .iter()
+            .enumerate()
+            .filter(|(_, it)| {
+                let l = it.to_lowercase();
+                words.iter().all(|w| l.contains(w))
+            })
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    fn pick(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.selected = Some(i);
+        self.open = false;
+        cx.emit(Picked(i));
+        cx.notify();
+    }
+}
+
+impl EventEmitter<Picked> for Combo {}
+
+impl Render for Combo {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let label = self
+            .selected
+            .and_then(|i| self.items.get(i).cloned())
+            .unwrap_or_else(|| self.placeholder.clone());
+        let has = self.selected.is_some();
+        let trigger = div()
+            .id("combo-trigger")
+            .w_full()
+            .min_h(px(40.))
+            .px_3()
+            .py_2()
+            .flex()
+            .justify_between()
+            .items_center()
+            .rounded_md()
+            .bg(rgb(c::FIELD))
+            .border_1()
+            .border_color(rgb(if self.open { c::ACCENT } else { c::BORDER }))
+            .text_color(rgb(if has { c::TEXT } else { c::MUTED }))
+            .cursor_pointer()
+            .child(div().overflow_hidden().child(label))
+            .child(div().text_color(rgb(c::MUTED)).child("▾"))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _e, window, cx| {
+                    this.open = !this.open;
+                    if this.open {
+                        window.focus(&this.filter.read(cx).focus);
+                    }
+                    cx.notify();
+                }),
+            );
+
+        let mut root = div().relative().w_full().child(trigger);
+        if self.open {
+            let m = self.matches(cx);
+            let mut list = div()
+                .absolute()
+                .top(px(44.))
+                .left_0()
+                .w_full()
+                .min_w(px(280.))
+                .flex()
+                .flex_col()
+                .gap_1()
+                .p_2()
+                .rounded_md()
+                .bg(rgb(c::PANEL))
+                .border_1()
+                .border_color(rgb(c::ACCENT))
+                .occlude()
+                .child(self.filter.clone());
+            if m.is_empty() {
+                list = list.child(
+                    div()
+                        .p_2()
+                        .text_color(rgb(c::MUTED))
+                        .child("Aucun résultat. Essayez un autre mot."),
+                );
+            }
+            for &i in m.iter().take(MAX_SHOWN) {
+                list = list.child(
+                    div()
+                        .id(("combo-item", i))
+                        .px_3()
+                        .py_2()
+                        .rounded_md()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(rgb(c::ACCENT_DIM)))
+                        .child(self.items[i].clone())
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _e, _w, cx| this.pick(i, cx)),
+                        ),
+                );
+            }
+            if m.len() > MAX_SHOWN {
+                list = list.child(
+                    div()
+                        .px_3()
+                        .text_xs()
+                        .text_color(rgb(c::MUTED))
+                        .child(format!(
+                            "{} autres résultats — tapez plus de lettres pour préciser",
+                            m.len() - MAX_SHOWN
+                        )),
+                );
+            }
+            root = root.child(deferred(list).with_priority(1));
+        }
+        root
+    }
+}

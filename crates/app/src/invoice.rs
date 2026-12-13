@@ -1,15 +1,19 @@
 use gpui::{
-    div, px, rgb, white, AppContext, AsyncApp, Context, Entity, EventEmitter, InteractiveElement,
-    IntoElement, MouseButton, ParentElement, Render, Styled, WeakEntity, Window,
+    div, px, rgb, AppContext, AsyncApp, Context, Entity, EventEmitter, InteractiveElement,
+    IntoElement, MouseButton, ParentElement, Render, Styled, Subscription, WeakEntity, Window,
 };
 use rust_decimal::Decimal;
 use serde_json::json;
 
 use crate::api::Client;
-use crate::input::TextInput;
+use crate::combo::{Combo, Picked};
+use crate::input::{Changed, TextInput};
+use crate::ui::{
+    button, c, card, fcfa, field, friendly_error, money_dec, status_line, tax_label, title, Kind,
+};
 use best_domain::{compute_invoice_totals, compute_line_tax, TaxGroup};
 
-/// Emitted when the editor closes — shell swaps back to the invoice list.
+/// Emitted when the editor closes — shell swaps back to the document list.
 pub struct EditorDone {
     pub saved: bool,
 }
@@ -29,8 +33,7 @@ struct ClientPick {
 }
 
 struct LineRow {
-    product: Option<usize>, // index into products; None = free-text line
-    label_input: Entity<TextInput>,
+    combo: Entity<Combo>,
     qty_input: Entity<TextInput>,
     price_input: Entity<TextInput>,
     discount_input: Entity<TextInput>,
@@ -48,12 +51,13 @@ pub struct InvoiceEditor {
     kind: EditorKind,
     client_api: Client,
     clients: Vec<ClientPick>,
-    client_idx: usize,
+    client_combo: Entity<Combo>,
     products: Vec<ProductPick>,
     lines: Vec<LineRow>,
     aib_applies: bool,
     status: String,
     busy: bool,
+    _subs: Vec<Subscription>,
 }
 
 fn parse_tax(s: &str) -> TaxGroup {
@@ -66,16 +70,18 @@ fn parse_decimal(s: &str) -> Decimal {
 
 impl InvoiceEditor {
     pub fn of_kind(kind: EditorKind, client: Client, cx: &mut Context<Self>) -> Self {
+        let client_combo = cx.new(|cx| Combo::new("Choisir le client…", cx));
         let mut view = InvoiceEditor {
             kind,
             client_api: client,
             clients: Vec::new(),
-            client_idx: 0,
+            client_combo,
             products: Vec::new(),
             lines: Vec::new(),
-            aib_applies: true,
-            status: "Chargement clients/produits…".into(),
+            aib_applies: false,
+            status: "Chargement des clients et produits…".into(),
             busy: false,
+            _subs: Vec::new(),
         };
         view.add_line(cx);
         let api = view.client_api.clone();
@@ -84,52 +90,79 @@ impl InvoiceEditor {
                 let clients = api.get("/clients").await;
                 let products = api.get("/products").await;
                 this.update(cx, |this, cx| {
-                    if let Ok(v) = clients {
-                        this.clients = v
-                            .as_array()
-                            .cloned()
-                            .unwrap_or_default()
-                            .iter()
-                            .filter_map(|c| {
-                                Some(ClientPick {
-                                    id: c.get("id")?.as_str()?.to_string(),
-                                    label: c.get("name")?.as_str()?.to_string(),
+                    let mut err = None;
+                    match clients {
+                        Ok(v) => {
+                            this.clients = v
+                                .as_array()
+                                .cloned()
+                                .unwrap_or_default()
+                                .iter()
+                                .filter_map(|c| {
+                                    Some(ClientPick {
+                                        id: c.get("id")?.as_str()?.to_string(),
+                                        label: c.get("name")?.as_str()?.to_string(),
+                                    })
                                 })
-                            })
-                            .collect();
+                                .collect()
+                        }
+                        Err(e) => err = Some(friendly_error(&e)),
                     }
-                    if let Ok(v) = products {
-                        this.products = v
-                            .as_array()
-                            .cloned()
-                            .unwrap_or_default()
-                            .iter()
-                            .filter_map(|p| {
-                                Some(ProductPick {
-                                    id: p.get("id")?.as_str()?.to_string(),
-                                    label: format!(
-                                        "{} — {}",
-                                        p.get("reference")?.as_str()?,
-                                        p.get("name")?.as_str()?
-                                    ),
-                                    price: p
+                    match products {
+                        Ok(v) => {
+                            this.products = v
+                                .as_array()
+                                .cloned()
+                                .unwrap_or_default()
+                                .iter()
+                                .filter_map(|p| {
+                                    let price: Decimal = p
                                         .get("sale_price")
                                         .and_then(|s| s.as_str())
                                         .unwrap_or("0")
                                         .parse()
-                                        .unwrap_or_default(),
-                                    tax_group: parse_tax(
-                                        p.get("tax_group").and_then(|s| s.as_str()).unwrap_or("B"),
-                                    ),
+                                        .unwrap_or_default();
+                                    Some(ProductPick {
+                                        id: p.get("id")?.as_str()?.to_string(),
+                                        label: format!(
+                                            "{} — {} · {} FCFA",
+                                            p.get("reference")?.as_str()?,
+                                            p.get("name")?.as_str()?,
+                                            money_dec(price)
+                                        ),
+                                        price,
+                                        tax_group: parse_tax(
+                                            p.get("tax_group")
+                                                .and_then(|s| s.as_str())
+                                                .unwrap_or("B"),
+                                        ),
+                                    })
                                 })
-                            })
-                            .collect();
+                                .collect()
+                        }
+                        Err(e) => err = Some(friendly_error(&e)),
                     }
-                    this.status = format!(
-                        "{} clients · {} produits",
-                        this.clients.len(),
-                        this.products.len()
-                    );
+                    let labels: Vec<String> =
+                        this.clients.iter().map(|c| c.label.clone()).collect();
+                    this.client_combo
+                        .update(cx, |c, cx| c.set_items(labels, cx));
+                    let plabels: Vec<String> =
+                        this.products.iter().map(|p| p.label.clone()).collect();
+                    for l in &this.lines {
+                        l.combo.update(cx, |c, cx| c.set_items(plabels.clone(), cx));
+                    }
+                    this.status = match err {
+                        Some(e) => e,
+                        None if this.clients.is_empty() => {
+                            "⚠ Aucun client enregistré. Créez d'abord un client (menu Tiers)."
+                                .into()
+                        }
+                        None if this.products.is_empty() => {
+                            "⚠ Aucun produit enregistré. Créez d'abord un produit (menu Catalogue)."
+                                .into()
+                        }
+                        None => String::new(),
+                    };
                     cx.notify();
                 })
                 .ok();
@@ -140,52 +173,46 @@ impl InvoiceEditor {
     }
 
     fn add_line(&mut self, cx: &mut Context<Self>) {
-        let product = if !self.products.is_empty() {
-            Some(0)
-        } else {
-            None
-        };
-        let (label, price, tax) = product
-            .and_then(|i| self.products.get(i))
-            .map(|p| (p.label.clone(), p.price.to_string(), p.tax_group))
-            .unwrap_or_else(|| (String::new(), "0".into(), TaxGroup::B));
-        let label_input = cx.new(|cx| TextInput::new("Libellé", cx));
-        label_input.update(cx, |i, _| i.text = label);
-        let qty = cx.new(|cx| TextInput::new("Qté", cx).numeric(true));
-        qty.update(cx, |i, _| i.text = "1".into());
-        let price_input = cx.new(|cx| TextInput::new("PU", cx).numeric(true));
-        price_input.update(cx, |i, _| i.text = price);
-        let discount_input = cx.new(|cx| TextInput::new("Remise %", cx).numeric(true));
-        discount_input.update(cx, |i, _| i.text = "0".into());
+        let labels: Vec<String> = self.products.iter().map(|p| p.label.clone()).collect();
+        let combo = cx.new(|cx| Combo::new("Choisir un produit…", cx));
+        combo.update(cx, |c, cx| c.set_items(labels, cx));
+        let qty = cx.new(|cx| TextInput::new("1", cx).numeric(true));
+        qty.update(cx, |i, cx| i.set_text("1", cx));
+        let price_input = cx.new(|cx| TextInput::new("0", cx).numeric(true));
+        let discount_input = cx.new(|cx| TextInput::new("0", cx).numeric(true));
+        discount_input.update(cx, |i, cx| i.set_text("0", cx));
+        for e in [&qty, &price_input, &discount_input] {
+            let sub = cx.subscribe(e, |_this, _e, _c: &Changed, cx| cx.notify());
+            self._subs.push(sub);
+        }
+        let idx_combo = combo.clone();
+        let sub = cx.subscribe(&combo, move |this, _e, p: &Picked, cx| {
+            this.apply_product(&idx_combo, p.0, cx);
+        });
+        self._subs.push(sub);
         self.lines.push(LineRow {
-            product,
-            label_input,
+            combo,
             qty_input: qty,
             price_input,
             discount_input,
-            tax_group: tax,
+            tax_group: TaxGroup::B,
         });
         cx.notify();
     }
 
-    fn cycle_product(&mut self, line: usize, dir: i64, cx: &mut Context<Self>) {
-        if self.products.is_empty() || line >= self.lines.len() {
+    fn apply_product(&mut self, combo: &Entity<Combo>, pi: usize, cx: &mut Context<Self>) {
+        let Some(p) = self.products.get(pi).cloned() else {
             return;
+        };
+        if let Some(row) = self.lines.iter_mut().find(|l| &l.combo == combo) {
+            row.price_input
+                .update(cx, |i, cx| i.set_text(p.price.normalize().to_string(), cx));
+            row.tax_group = p.tax_group;
         }
-        let row = &mut self.lines[line];
-        let n = self.products.len() as i64;
-        let cur = row.product.unwrap_or(0) as i64;
-        let next = (cur + dir).rem_euclid(n) as usize;
-        row.product = Some(next);
-        let p = &self.products[next];
-        row.label_input.update(cx, |i, _| i.text = p.label.clone());
-        row.price_input
-            .update(cx, |i, _| i.text = p.price.to_string());
-        row.tax_group = p.tax_group;
         cx.notify();
     }
 
-    fn totals(&self, cx: &Context<Self>) -> best_domain::InvoiceTotals {
+    fn totals(&self, cx: &Context<Self>) -> (best_domain::InvoiceTotals, Vec<Decimal>) {
         let taxes: Vec<_> = self
             .lines
             .iter()
@@ -198,40 +225,63 @@ impl InvoiceEditor {
                 )
             })
             .collect();
-        compute_invoice_totals(&taxes, self.aib_applies)
+        let per_line = taxes.iter().map(|t| t.total_ttc).collect();
+        (compute_invoice_totals(&taxes, self.aib_applies), per_line)
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
-        let Some(client) = self.clients.get(self.client_idx) else {
-            self.status = "Sélectionnez un client".into();
+        let Some(client) = self
+            .client_combo
+            .read(cx)
+            .selected()
+            .and_then(|i| self.clients.get(i))
+        else {
+            self.status = "⚠ Choisissez d'abord le client en haut de la page.".into();
             cx.notify();
             return;
         };
         let client_id = client.id.clone();
-        let lines: Vec<_> = self
-            .lines
-            .iter()
-            .map(|l| {
-                json!({
-                    "product_id": l.product.and_then(|i| self.products.get(i)).map(|p| p.id.clone()),
-                    "label": l.label_input.read(cx).text,
-                    "quantity": parse_decimal(&l.qty_input.read(cx).text),
-                    "unit_price": parse_decimal(&l.price_input.read(cx).text),
-                    "discount": parse_decimal(&l.discount_input.read(cx).text),
-                    "tax_group": format!("{:?}", l.tax_group),
-                })
-            })
-            .collect();
+        let mut lines = Vec::new();
+        for (n, l) in self.lines.iter().enumerate() {
+            let Some(p) = l
+                .combo
+                .read(cx)
+                .selected()
+                .and_then(|i| self.products.get(i))
+            else {
+                self.status = format!(
+                    "⚠ Ligne {} : choisissez un produit (ou supprimez la ligne).",
+                    n + 1
+                );
+                cx.notify();
+                return;
+            };
+            let qty = parse_decimal(&l.qty_input.read(cx).text);
+            if qty <= Decimal::ZERO {
+                self.status = format!("⚠ Ligne {} : la quantité doit être supérieure à 0.", n + 1);
+                cx.notify();
+                return;
+            }
+            lines.push(json!({
+                "product_id": p.id,
+                "label": p.label.split(" — ").nth(1).and_then(|s| s.split(" · ").next()).unwrap_or(&p.label),
+                "quantity": qty,
+                "unit_price": parse_decimal(&l.price_input.read(cx).text),
+                "discount": parse_decimal(&l.discount_input.read(cx).text),
+                "tax_group": format!("{:?}", l.tax_group),
+            }));
+        }
         if lines.is_empty() {
-            self.status = "Ajoutez au moins une ligne".into();
+            self.status =
+                "⚠ Ajoutez au moins une ligne avec le bouton « + Ajouter une ligne ».".into();
             cx.notify();
             return;
         }
         self.busy = true;
-        self.status = "Enregistrement…".into();
+        self.status = "Enregistrement en cours…".into();
         cx.notify();
         let api = self.client_api.clone();
         let aib = self.aib_applies;
@@ -256,11 +306,7 @@ impl InvoiceEditor {
                     ),
                     EditorKind::Quote => (
                         "/quotes",
-                        json!({
-                            "client_id": client_id,
-                            "date": date,
-                            "lines": lines,
-                        }),
+                        json!({ "client_id": client_id, "date": date, "lines": lines }),
                         "Devis",
                     ),
                 };
@@ -269,15 +315,11 @@ impl InvoiceEditor {
                     this.busy = false;
                     match result {
                         Ok(v) => {
-                            let num = v
-                                .get("number")
-                                .and_then(|s| s.as_str())
-                                .unwrap_or("")
-                                .to_string();
-                            this.status = format!("{doc} {num} créé(e)");
+                            let num = v.get("number").and_then(|s| s.as_str()).unwrap_or("");
+                            this.status = format!("✓ {doc} {num} enregistré(e)");
                             cx.emit(EditorDone { saved: true });
                         }
-                        Err(e) => this.status = format!("Erreur : {e}"),
+                        Err(e) => this.status = friendly_error(&e),
                     }
                     cx.notify();
                 })
@@ -286,90 +328,135 @@ impl InvoiceEditor {
         )
         .detach();
     }
-
-    fn cycle_button(
-        label: &'static str,
-        base: &'static str,
-        line: usize,
-        dir: i64,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        div()
-            .id((base, line))
-            .px_2()
-            .py_1()
-            .rounded_md()
-            .bg(rgb(0x30363d))
-            .cursor_pointer()
-            .child(label)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _e, _w, cx| {
-                    this.cycle_product(line, dir, cx);
-                }),
-            )
-    }
 }
 
 impl EventEmitter<EditorDone> for InvoiceEditor {}
 
+fn total_row(label: &str, value: String, strong: bool) -> gpui::Div {
+    div()
+        .flex()
+        .justify_between()
+        .gap_8()
+        .child(
+            div()
+                .text_color(rgb(if strong { c::TEXT } else { c::MUTED }))
+                .child(label.to_string()),
+        )
+        .child(if strong {
+            div().text_xl().text_color(rgb(c::OK)).child(value)
+        } else {
+            div().child(value)
+        })
+}
+
 impl Render for InvoiceEditor {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let client_label = self
-            .clients
-            .get(self.client_idx)
-            .map(|c| c.label.clone())
-            .unwrap_or_else(|| "— client —".into());
-        let totals = self.totals(cx);
+        let (totals, per_line) = self.totals(cx);
+        let is_invoice = self.kind == EditorKind::Invoice;
+
+        let mut head = div()
+            .flex()
+            .gap_2()
+            .px_2()
+            .text_sm()
+            .text_color(rgb(c::MUTED));
+        head = head
+            .child(div().w(px(340.)).child("Produit"))
+            .child(div().w(px(80.)).child("Quantité"))
+            .child(div().w(px(130.)).child("Prix HT (FCFA)"))
+            .child(div().w(px(130.)).child("Remise (FCFA)"))
+            .child(div().w(px(130.)).child("Taxe"))
+            .child(div().w(px(130.)).child("Total ligne"));
 
         let mut lines_col = div().flex().flex_col().gap_2();
         for (i, row) in self.lines.iter().enumerate() {
-            let mut line = div()
+            let line = div()
                 .flex()
                 .gap_2()
                 .items_center()
                 .p_2()
                 .rounded_md()
-                .bg(rgb(0x141a22));
-            line = line.child(
-                div()
-                    .w(px(40.))
-                    .flex()
-                    .gap_1()
-                    .child(Self::cycle_button("◀", "prev", i, -1, cx))
-                    .child(Self::cycle_button("▶", "next", i, 1, cx)),
-            );
-            line = line.child(div().w(px(280.)).child(row.label_input.clone()));
-            line = line.child(div().w(px(70.)).child(row.qty_input.clone()));
-            line = line.child(div().w(px(110.)).child(row.price_input.clone()));
-            line = line.child(div().w(px(90.)).child(row.discount_input.clone()));
-            line = line.child(
-                div()
-                    .w(px(40.))
-                    .text_sm()
-                    .text_color(rgb(0x8b949e))
-                    .child(format!("{:?}", row.tax_group)),
-            );
-            line = line.child(
-                div()
-                    .id(("del-line", i))
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .bg(rgb(0x5c1f1f))
-                    .cursor_pointer()
-                    .child("✕")
-                    .on_mouse_down(
+                .bg(rgb(c::ROW_A))
+                .child(div().w(px(340.)).child(row.combo.clone()))
+                .child(div().w(px(80.)).child(row.qty_input.clone()))
+                .child(div().w(px(130.)).child(row.price_input.clone()))
+                .child(div().w(px(130.)).child(row.discount_input.clone()))
+                .child(
+                    div()
+                        .w(px(130.))
+                        .text_sm()
+                        .text_color(rgb(c::MUTED))
+                        .child(tax_label(row.tax_group)),
+                )
+                .child(
+                    div()
+                        .w(px(130.))
+                        .child(per_line.get(i).map(|d| money_dec(*d)).unwrap_or_default()),
+                )
+                .child(
+                    button(("del-line", i), "Supprimer", Kind::Danger).on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _e, _w, cx| {
-                            if i < this.lines.len() {
+                            if this.lines.len() > 1 && i < this.lines.len() {
                                 this.lines.remove(i);
-                                cx.notify();
                             }
+                            cx.notify();
                         }),
                     ),
-            );
+                );
             lines_col = lines_col.child(line);
+        }
+
+        let mut totals_box = card()
+            .w(px(380.))
+            .child(total_row("Total hors taxes", fcfa(totals.total_ht), false))
+            .child(total_row("TVA", fcfa(totals.total_vat), false));
+        if self.aib_applies {
+            totals_box = totals_box
+                .child(total_row("Total TTC", fcfa(totals.total_ttc), false))
+                .child(total_row("AIB (retenue)", fcfa(totals.aib), false));
+        }
+        totals_box = totals_box.child(total_row("Net à payer", fcfa(totals.net_a_payer), true));
+
+        let heading = match self.kind {
+            EditorKind::Invoice => "Nouvelle facture",
+            EditorKind::Quote => "Nouveau devis",
+        };
+
+        let mut top = div()
+            .flex()
+            .gap_6()
+            .items_end()
+            .child(
+                div()
+                    .w(px(420.))
+                    .child(field("Client", None, self.client_combo.clone())),
+            );
+        if is_invoice {
+            top = top.child(field(
+                "AIB (acompte sur impôt, 1 %)",
+                Some("Cochez seulement si le client est soumis à l'AIB"),
+                button(
+                    "aib-toggle",
+                    if self.aib_applies {
+                        "✓ Oui, appliquer l'AIB"
+                    } else {
+                        "Non"
+                    },
+                    if self.aib_applies {
+                        Kind::Primary
+                    } else {
+                        Kind::Secondary
+                    },
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _e, _w, cx| {
+                        this.aib_applies = !this.aib_applies;
+                        cx.notify();
+                    }),
+                ),
+            ));
         }
 
         div()
@@ -377,168 +464,48 @@ impl Render for InvoiceEditor {
             .flex()
             .flex_col()
             .gap_4()
-            .child(div().text_xl().child(match self.kind {
-                EditorKind::Invoice => "Nouvelle facture",
-                EditorKind::Quote => "Nouveau devis",
-            }))
-            // client picker row
-            .child(
-                div()
-                    .flex()
-                    .gap_3()
-                    .items_center()
-                    .child(div().text_sm().text_color(rgb(0x8b949e)).child("Client :"))
-                    .child(
-                        div()
-                            .id("client-prev")
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .bg(rgb(0x30363d))
-                            .cursor_pointer()
-                            .child("◀")
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _e, _w, cx| {
-                                    if !this.clients.is_empty() {
-                                        this.client_idx = (this.client_idx + this.clients.len()
-                                            - 1)
-                                            % this.clients.len();
-                                        cx.notify();
-                                    }
-                                }),
-                            ),
-                    )
-                    .child(div().w(px(260.)).child(client_label))
-                    .child(
-                        div()
-                            .id("client-next")
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .bg(rgb(0x30363d))
-                            .cursor_pointer()
-                            .child("▶")
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _e, _w, cx| {
-                                    if !this.clients.is_empty() {
-                                        this.client_idx =
-                                            (this.client_idx + 1) % this.clients.len();
-                                        cx.notify();
-                                    }
-                                }),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .id("aib-toggle")
-                            .px_3()
-                            .py_1()
-                            .rounded_md()
-                            .bg(if self.aib_applies {
-                                rgb(0x2f81f7)
-                            } else {
-                                rgb(0x30363d)
-                            })
-                            .cursor_pointer()
-                            .child(if self.aib_applies {
-                                "AIB 1% : oui"
-                            } else {
-                                "AIB 1% : non"
-                            })
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _e, _w, cx| {
-                                    this.aib_applies = !this.aib_applies;
-                                    cx.notify();
-                                }),
-                            ),
-                    ),
-            )
+            .child(title(
+                heading,
+                Some("1. Choisissez le client  ·  2. Ajoutez les produits  ·  3. Enregistrez"),
+            ))
+            .child(top)
+            .child(head)
             .child(lines_col)
             .child(
-                div()
-                    .id("add-line")
-                    .px_3()
-                    .py_1()
-                    .rounded_md()
-                    .bg(rgb(0x30363d))
-                    .cursor_pointer()
-                    .w(px(120.))
-                    .child("+ Ligne")
+                button("add-line", "+ Ajouter une ligne", Kind::Secondary)
+                    .w(px(200.))
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|this, _e, _w, cx| {
-                            this.add_line(cx);
-                        }),
+                        cx.listener(|this, _e, _w, cx| this.add_line(cx)),
                     ),
             )
-            // totals block — same fiscal math as the server (best-domain)
-            .child(
-                div()
-                    .flex()
-                    .gap_6()
-                    .p_3()
-                    .rounded_md()
-                    .bg(rgb(0x1c2128))
-                    .child(div().child(format!("Total HT : {}", totals.total_ht)))
-                    .child(div().child(format!("TVA : {}", totals.total_vat)))
-                    .child(div().child(format!("TTC : {}", totals.total_ttc)))
-                    .child(div().child(format!("AIB : {}", totals.aib)))
-                    .child(
-                        div()
-                            .text_color(rgb(0x6fd08c))
-                            .child(format!("Net à payer : {}", totals.net_a_payer)),
-                    ),
-            )
+            .child(div().flex().justify_end().child(totals_box))
             .child(
                 div()
                     .flex()
                     .gap_3()
                     .child(
-                        div()
-                            .id("save-invoice")
-                            .px_4()
-                            .py_2()
-                            .rounded_md()
-                            .bg(rgb(0x2f81f7))
-                            .text_color(white())
-                            .cursor_pointer()
-                            .child(if self.busy {
+                        button(
+                            "save-invoice",
+                            if self.busy {
                                 "Enregistrement…"
                             } else {
                                 "Enregistrer"
-                            })
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _e, _w, cx| {
-                                    this.save(cx);
-                                }),
-                            ),
+                            },
+                            Kind::Primary,
+                        )
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _e, _w, cx| this.save(cx)),
+                        ),
                     )
                     .child(
-                        div()
-                            .id("cancel-invoice")
-                            .px_4()
-                            .py_2()
-                            .rounded_md()
-                            .bg(rgb(0x30363d))
-                            .cursor_pointer()
-                            .child("Annuler")
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|_this, _e, _w, cx| {
-                                    cx.emit(EditorDone { saved: false });
-                                }),
-                            ),
+                        button("cancel-invoice", "Annuler", Kind::Secondary).on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|_this, _e, _w, cx| cx.emit(EditorDone { saved: false })),
+                        ),
                     ),
             )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(0x8b949e))
-                    .child(self.status.clone()),
-            )
+            .child(status_line(&self.status))
     }
 }

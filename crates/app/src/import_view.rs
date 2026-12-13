@@ -9,6 +9,7 @@ use serde_json::json;
 
 use crate::api::Client;
 use crate::input::TextInput;
+use crate::ui::{field, status_line, title};
 
 struct Source {
     id: String,
@@ -42,7 +43,7 @@ impl ImportView {
             client,
             sources: Vec::new(),
             source_idx: 0,
-            path_input: cx.new(|cx| TextInput::new("Dossier d'export (ex: C:\\export)", cx)),
+            path_input: cx.new(|cx| TextInput::new("ex. C:\\export", cx)),
             entities: [true; 4],
             dry_run: true,
             status: String::new(),
@@ -70,7 +71,7 @@ impl ImportView {
                             .unwrap_or_default();
                         this.status = "Choisissez votre application source".into();
                     } else {
-                        this.status = format!("Erreur : {}", r.err().unwrap());
+                        this.status = crate::ui::friendly_error(&r.err().unwrap());
                     }
                     cx.notify();
                 })
@@ -152,7 +153,7 @@ impl ImportView {
                 Err(e) => {
                     this.update(cx, |this, cx| {
                         this.busy = false;
-                        this.status = format!("Erreur : {e}");
+                        this.status = crate::ui::friendly_error(&e);
                         cx.notify();
                     }).ok();
                 }
@@ -238,12 +239,17 @@ impl Render for ImportView {
             .flex()
             .flex_col()
             .gap_4()
-            .child(div().text_xl().child("Assistant d'import"))
+            .child(title(
+                "Importer vos données",
+                Some(
+                    "Reprenez vos clients, fournisseurs et produits depuis votre ancien logiciel.",
+                ),
+            ))
             .child(
                 div()
                     .text_sm()
                     .text_color(rgb(0x8b949e))
-                    .child("De quelle application venez-vous ?"),
+                    .child("1. De quelle application venez-vous ?"),
             )
             .child(sources_row)
             .child(
@@ -252,7 +258,11 @@ impl Render for ImportView {
                     .text_color(rgb(0x8b949e))
                     .child(src.map(|s| s.hint.clone()).unwrap_or_default()),
             )
-            .child(div().w(px(420.)).child(self.path_input.clone()))
+            .child(div().w(px(520.)).child(field(
+                "Dossier qui contient vos fichiers exportés",
+                Some("Cliquez dans le champ puis collez le chemin du dossier (Ctrl+V)."),
+                self.path_input.clone(),
+            )))
             .child(ents_row)
             .child(
                 div()
@@ -271,9 +281,9 @@ impl Render for ImportView {
                             })
                             .cursor_pointer()
                             .child(if self.dry_run {
-                                "Simulation : OUI (rien n'écrit)"
+                                "✓ Test sans rien enregistrer (recommandé)"
                             } else {
-                                "Simulation : non"
+                                "Importer pour de vrai"
                             })
                             .on_mouse_down(
                                 MouseButton::Left,
@@ -293,7 +303,7 @@ impl Render for ImportView {
                             .text_color(white())
                             .cursor_pointer()
                             .child(if self.busy {
-                                "Import…"
+                                "Import en cours…"
                             } else {
                                 "Lancer l'import"
                             })
@@ -305,13 +315,8 @@ impl Render for ImportView {
                             ),
                     ),
             )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(0x8b949e))
-                    .child(self.status.clone()),
-            )
-            .child(div().text_sm().child(self.batch_stats.clone()))
+            .child(status_line(&self.status))
+            .child(div().child(self.batch_stats.clone()))
             .child(items_col)
     }
 }

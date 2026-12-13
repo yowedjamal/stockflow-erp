@@ -5,6 +5,7 @@ use gpui::{
 };
 
 mod api;
+mod combo;
 mod doc_browser;
 mod fiscal_view;
 mod forms;
@@ -15,11 +16,12 @@ mod login;
 mod onboarding;
 mod shell;
 mod till_view;
+mod ui;
 
 use api::Client;
 use login::{LoggedIn, LoginView};
 use onboarding::{OnboardingDone, OnboardingView};
-use shell::ShellView;
+use shell::{LoggedOut, ShellView};
 
 /// Root view — login → (onboarding if first run) → shell.
 struct AppView {
@@ -43,6 +45,22 @@ impl AppView {
         }
     }
 
+    fn open_shell(&mut self, session: best_domain::Session, cx: &mut Context<Self>) {
+        let shell = cx.new(|cx| ShellView::new(session, cx));
+        let sub = cx.subscribe(&shell, |this, _e, _l: &LoggedOut, cx| {
+            this.shell = None;
+            this.onboarding = None;
+            this.login = cx.new(LoginView::new);
+            let sub = cx.subscribe(&this.login, |this, _e, ev: &LoggedIn, cx| {
+                this.enter_app(ev.session.clone(), cx);
+            });
+            this._subs.push(sub);
+            cx.notify();
+        });
+        self._subs.push(sub);
+        self.shell = Some(shell);
+    }
+
     fn enter_app(&mut self, session: best_domain::Session, cx: &mut Context<Self>) {
         let client = Client::new(session.token.clone());
         cx.spawn(async move |this: WeakEntity<AppView>, cx: &mut AsyncApp| {
@@ -56,14 +74,14 @@ impl AppView {
                     let s2 = session.clone();
                     let ob = cx.new(|cx| OnboardingView::new(s2.clone(), client, cx));
                     let sub = cx.subscribe(&ob, move |this, _e, _d: &OnboardingDone, cx| {
-                        this.shell = Some(cx.new(|cx| ShellView::new(s2.clone(), cx)));
+                        this.open_shell(s2.clone(), cx);
                         this.onboarding = None;
                         cx.notify();
                     });
                     this._subs.push(sub);
                     this.onboarding = Some(ob);
                 } else {
-                    this.shell = Some(cx.new(|cx| ShellView::new(session.clone(), cx)));
+                    this.open_shell(session.clone(), cx);
                 }
                 cx.notify();
             })
@@ -75,7 +93,11 @@ impl AppView {
 
 impl Render for AppView {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        let mut root = div().size_full().bg(rgb(0x0f141a));
+        let mut root = div()
+            .size_full()
+            .bg(rgb(ui::c::BG))
+            .text_color(rgb(ui::c::TEXT))
+            .text_size(px(16.));
         if let Some(shell) = &self.shell {
             root = root.child(shell.clone());
         } else if let Some(ob) = &self.onboarding {

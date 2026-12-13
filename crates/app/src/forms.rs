@@ -1,16 +1,18 @@
 //! Create forms — client and product. Emitted Saved → parent refreshes grid.
 
 use gpui::{
-    div, px, rgb, white, AppContext, AsyncApp, Context, Entity, EventEmitter, InteractiveElement,
-    IntoElement, MouseButton, ParentElement, Render, Styled, WeakEntity, Window,
+    div, px, rgb, AppContext, AsyncApp, Context, Entity, EventEmitter, InteractiveElement,
+    IntoElement, MouseButton, ParentElement, Render, Styled, Subscription, WeakEntity, Window,
 };
 use serde_json::json;
 
 use crate::api::Client;
-use crate::input::TextInput;
+use crate::input::{Submit, TextInput};
+use crate::ui::{button, c, card, field, friendly_error, status_line, tax_label, title, Kind};
 use best_domain::TaxGroup;
 
 pub struct Saved;
+pub struct Cancelled;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum FormKind {
@@ -29,79 +31,132 @@ const TAX_GROUPS: [TaxGroup; 5] = [
 pub struct CreateForm {
     kind: FormKind,
     client: Client,
-    // shared field pool — only the relevant ones are rendered
     name: Entity<TextInput>,
     extra1: Entity<TextInput>,
     extra2: Entity<TextInput>,
     extra3: Entity<TextInput>,
-    kind_private: bool, // client: private/public
-    tax_idx: usize,     // product: tax group
+    kind_private: bool,
+    tax_idx: usize,
     status: String,
     busy: bool,
+    focused_once: bool,
+    _subs: Vec<Subscription>,
 }
 
 impl CreateForm {
     pub fn new(kind: FormKind, client: Client, cx: &mut Context<Self>) -> Self {
-        let (e1, e2, e3) = match kind {
-            FormKind::Client => ("IFU", "Téléphone", "Email"),
-            FormKind::Product => ("Référence", "Prix de vente", ""),
-        };
-        let mut extra2 = cx.new(|cx| TextInput::new(e2, cx));
-        let extra3 = cx.new(|cx| TextInput::new(e3, cx));
-        if kind == FormKind::Product {
-            extra2 = cx.new(|cx| TextInput::new(e2, cx).numeric(true));
-        }
+        let is_client = kind == FormKind::Client;
+        let name = cx.new(|cx| {
+            TextInput::new(
+                if is_client {
+                    "ex. Boutique Mensah"
+                } else {
+                    "ex. Sac de riz 25 kg"
+                },
+                cx,
+            )
+        });
+        let extra1 = cx.new(|cx| {
+            TextInput::new(
+                if is_client {
+                    "13 chiffres (facultatif)"
+                } else {
+                    "ex. RIZ-25"
+                },
+                cx,
+            )
+        });
+        let extra2 = cx.new(|cx| {
+            let t = TextInput::new(
+                if is_client {
+                    "ex. 97 00 00 00"
+                } else {
+                    "ex. 15000"
+                },
+                cx,
+            );
+            t.numeric(!is_client)
+        });
+        let extra3 = cx.new(|cx| TextInput::new("ex. contact@exemple.com", cx));
+        let subs = [&name, &extra1, &extra2, &extra3]
+            .into_iter()
+            .map(|e| cx.subscribe(e, |this, _e, _s: &Submit, cx| this.save(cx)))
+            .collect();
         CreateForm {
             kind,
             client,
-            name: cx.new(|cx| {
-                TextInput::new(
-                    if kind == FormKind::Client {
-                        "Nom"
-                    } else {
-                        "Désignation"
-                    },
-                    cx,
-                )
-            }),
-            extra1: cx.new(|cx| TextInput::new(e1, cx)),
+            name,
+            extra1,
             extra2,
             extra3,
             kind_private: true,
-            tax_idx: 1, // groupe B par défaut
+            tax_idx: 1,
             status: String::new(),
             busy: false,
+            focused_once: false,
+            _subs: subs,
         }
+    }
+
+    fn fail(&mut self, msg: &str, cx: &mut Context<Self>) {
+        self.status = format!("⚠ {msg}");
+        cx.notify();
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
-        self.busy = true;
-        self.status = "Enregistrement…".into();
-        cx.notify();
-        let api = self.client.clone();
+        let name = self.name.read(cx).text.trim().to_string();
+        let f1 = self.extra1.read(cx).text.trim().to_string();
+        let f2 = self.extra2.read(cx).text.trim().to_string();
+        let f3 = self.extra3.read(cx).text.trim().to_string();
         let body = match self.kind {
             FormKind::Client => {
-                let name = self.name.read(cx).text.clone();
+                if name.is_empty() {
+                    return self.fail("Indiquez le nom du client.", cx);
+                }
+                if !f1.is_empty() && !(f1.len() == 13 && f1.chars().all(|c| c.is_ascii_digit())) {
+                    return self.fail("L'IFU doit contenir exactement 13 chiffres.", cx);
+                }
+                if !f3.is_empty() && !f3.contains('@') {
+                    return self.fail("L'adresse email n'est pas valide.", cx);
+                }
                 json!({
                     "number": format!("CL-{}", &uuid::Uuid::new_v4().to_string()[..8]),
                     "kind": if self.kind_private { "private" } else { "public" },
                     "name": name,
-                    "ifu": opt(self.extra1.read(cx).text.clone()),
-                    "phone": opt(self.extra2.read(cx).text.clone()),
-                    "email": opt(self.extra3.read(cx).text.clone()),
+                    "ifu": opt(f1),
+                    "phone": opt(f2),
+                    "email": opt(f3),
                 })
             }
-            FormKind::Product => json!({
-                "reference": self.extra1.read(cx).text,
-                "name": self.name.read(cx).text,
-                "family_id": null,
-                "sale_price": self.extra2.read(cx).text.parse::<f64>().unwrap_or_default(),
-                "tax_group": format!("{:?}", TAX_GROUPS[self.tax_idx]),
-            }),
+            FormKind::Product => {
+                if f1.is_empty() {
+                    return self.fail(
+                        "Indiquez une référence (un code court pour retrouver le produit).",
+                        cx,
+                    );
+                }
+                if name.is_empty() {
+                    return self.fail("Indiquez le nom du produit.", cx);
+                }
+                let Ok(price) = f2.parse::<f64>() else {
+                    return self.fail("Indiquez le prix de vente (chiffres uniquement).", cx);
+                };
+                json!({
+                    "reference": f1,
+                    "name": name,
+                    "family_id": null,
+                    "sale_price": price,
+                    "tax_group": format!("{:?}", TAX_GROUPS[self.tax_idx]),
+                })
+            }
         };
+        self.busy = true;
+        self.status = "Enregistrement en cours…".into();
+        cx.notify();
+        let api = self.client.clone();
         let path = match self.kind {
             FormKind::Client => "/clients",
             FormKind::Product => "/products",
@@ -112,11 +167,8 @@ impl CreateForm {
                 this.update(cx, |this, cx| {
                     this.busy = false;
                     match r {
-                        Ok(_) => {
-                            this.status = "Enregistré".into();
-                            cx.emit(Saved);
-                        }
-                        Err(e) => this.status = format!("Erreur : {e}"),
+                        Ok(_) => cx.emit(Saved),
+                        Err(e) => this.status = friendly_error(&e),
                     }
                     cx.notify();
                 })
@@ -136,94 +188,137 @@ fn opt(s: String) -> Option<String> {
 }
 
 impl EventEmitter<Saved> for CreateForm {}
+impl EventEmitter<Cancelled> for CreateForm {}
+
+fn choice(id: (&'static str, usize), label: &str, selected: bool) -> gpui::Stateful<gpui::Div> {
+    button(
+        id,
+        if selected {
+            format!("● {label}")
+        } else {
+            format!("○ {label}")
+        },
+        if selected {
+            Kind::Primary
+        } else {
+            Kind::Secondary
+        },
+    )
+}
 
 impl Render for CreateForm {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let title = match self.kind {
-            FormKind::Client => "Nouveau client",
-            FormKind::Product => "Nouveau produit",
-        };
-        let mut form = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_4()
-            .rounded_md()
-            .bg(rgb(0x141a22))
-            .child(div().text_lg().child(title));
-        form = form.child(div().w(px(300.)).child(self.name.clone()));
-        form = form.child(div().w(px(300.)).child(self.extra1.clone()));
-        form = form.child(div().w(px(300.)).child(self.extra2.clone()));
-        if self.kind == FormKind::Client {
-            form = form.child(div().w(px(300.)).child(self.extra3.clone()));
-            form = form.child(
-                div()
-                    .id("client-kind")
-                    .px_3()
-                    .py_1()
-                    .rounded_md()
-                    .bg(if self.kind_private {
-                        rgb(0x2f81f7)
-                    } else {
-                        rgb(0x7b4dd6)
-                    })
-                    .cursor_pointer()
-                    .w(px(140.))
-                    .child(if self.kind_private {
-                        "Privé"
-                    } else {
-                        "Public (IFU)"
-                    })
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _e, _w, cx| {
-                            this.kind_private = !this.kind_private;
-                            cx.notify();
-                        }),
-                    ),
-            );
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.focused_once {
+            self.focused_once = true;
+            window.focus(&self.name.read(cx).focus);
+        }
+        let is_client = self.kind == FormKind::Client;
+        let mut form = card().w(px(520.)).gap_4().child(title(
+            if is_client {
+                "Nouveau client"
+            } else {
+                "Nouveau produit"
+            },
+            Some(
+                "Les champs marqués * sont obligatoires. Touche Tab pour passer au champ suivant.",
+            ),
+        ));
+        form = form.child(field(
+            if is_client {
+                "Nom du client *"
+            } else {
+                "Nom du produit *"
+            },
+            None,
+            self.name.clone(),
+        ));
+        if is_client {
+            form = form
+                .child(field(
+                    "IFU",
+                    Some("Numéro d'identification fiscale. Nécessaire pour une facture à une entreprise."),
+                    self.extra1.clone(),
+                ))
+                .child(field("Téléphone", None, self.extra2.clone()))
+                .child(field("Email", None, self.extra3.clone()))
+                .child(field(
+                    "Type de client",
+                    Some("Public = administration ou organisme public"),
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(choice(("kind", 0), "Privé", self.kind_private).on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _e, _w, cx| {
+                                this.kind_private = true;
+                                cx.notify();
+                            }),
+                        ))
+                        .child(choice(("kind", 1), "Public", !self.kind_private).on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _e, _w, cx| {
+                                this.kind_private = false;
+                                cx.notify();
+                            }),
+                        )),
+                ));
         } else {
-            let tg = TAX_GROUPS[self.tax_idx];
-            form = form.child(
-                div()
-                    .id("tax-group")
-                    .px_3()
-                    .py_1()
-                    .rounded_md()
-                    .bg(rgb(0x30363d))
-                    .cursor_pointer()
-                    .w(px(180.))
-                    .child(format!("Groupe d'impôt : {:?}", tg))
-                    .on_mouse_down(
+            let mut groups = div().flex().flex_wrap().gap_2();
+            for (i, g) in TAX_GROUPS.iter().enumerate() {
+                groups = groups.child(
+                    choice(("tax", i), tax_label(*g), self.tax_idx == i).on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|this, _e, _w, cx| {
-                            this.tax_idx = (this.tax_idx + 1) % TAX_GROUPS.len();
+                        cx.listener(move |this, _e, _w, cx| {
+                            this.tax_idx = i;
                             cx.notify();
                         }),
                     ),
-            );
+                );
+            }
+            form = form
+                .child(field(
+                    "Référence *",
+                    Some("Un code court et unique, par exemple RIZ-25"),
+                    self.extra1.clone(),
+                ))
+                .child(field(
+                    "Prix de vente hors taxes (FCFA) *",
+                    None,
+                    self.extra2.clone(),
+                ))
+                .child(field(
+                    "Taxe applicable",
+                    Some("Dans le doute, gardez « B · TVA 18 % »"),
+                    groups,
+                ));
         }
         form.child(
             div()
-                .id("form-save")
-                .px_4()
-                .py_2()
-                .rounded_md()
-                .bg(rgb(0x2f81f7))
-                .text_color(white())
-                .cursor_pointer()
-                .w(px(130.))
-                .child(if self.busy { "…" } else { "Enregistrer" })
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _e, _w, cx| this.save(cx)),
+                .flex()
+                .gap_3()
+                .child(
+                    button(
+                        "form-save",
+                        if self.busy {
+                            "Enregistrement…"
+                        } else {
+                            "Enregistrer"
+                        },
+                        Kind::Primary,
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _e, _w, cx| this.save(cx)),
+                    ),
+                )
+                .child(
+                    button("form-cancel", "Annuler", Kind::Secondary).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|_this, _e, _w, cx| cx.emit(Cancelled)),
+                    ),
                 ),
         )
-        .child(
-            div()
-                .text_sm()
-                .text_color(rgb(0x8b949e))
-                .child(self.status.clone()),
-        )
+        .child(status_line(&self.status))
+        .text_color(rgb(c::TEXT))
     }
 }
