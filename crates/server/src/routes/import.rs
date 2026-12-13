@@ -18,15 +18,13 @@ use serde::Deserialize;
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
+use super::shared::to_json;
 use crate::audit;
 use crate::auth::{ApiError, AuthUser};
 use crate::state::AppState;
-use super::shared::to_json;
 
 /// GET /import/sources — the wizard's first step.
-pub async fn sources(
-    auth: AuthUser,
-) -> Result<Json<serde_json::Value>, ApiError> {
+pub async fn sources(auth: AuthUser) -> Result<Json<serde_json::Value>, ApiError> {
     auth.require(Module::Admin, Permission::Read)?;
     Ok(Json(serde_json::json!({
         "sources": [
@@ -49,7 +47,7 @@ pub async fn sources(
 
 #[derive(Deserialize)]
 pub struct BatchInput {
-    source: String,          // csv_dir | hfsql_export
+    source: String, // csv_dir | hfsql_export
     path: String,
     entities: Option<Vec<String>>,
     dry_run: Option<bool>,
@@ -68,8 +66,10 @@ pub async fn start_batch(
     let kinds: Vec<EntityKind> = input
         .entities
         .unwrap_or_else(|| {
-            vec!["clients", "suppliers", "product_families", "products"]
-                .iter().map(|s| s.to_string()).collect()
+            ["clients", "suppliers", "product_families", "products"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect()
         })
         .iter()
         .filter_map(|s| match s.as_str() {
@@ -85,19 +85,23 @@ pub async fn start_batch(
     }
 
     let batch_id = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO import_batches (id, source_kind, source_label) VALUES (?1, ?2, ?3)",
-    )
-    .bind(batch_id.to_string())
-    .bind(&input.source)
-    .bind(&input.path)
-    .execute(&state.pool)
-    .await
-    .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
+    sqlx::query("INSERT INTO import_batches (id, source_kind, source_label) VALUES (?1, ?2, ?3)")
+        .bind(batch_id.to_string())
+        .bind(&input.source)
+        .bind(&input.path)
+        .execute(&state.pool)
+        .await
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
 
-    audit::record(&state.pool, Some(auth.user.id), AuditAction::Import,
-        "import_batch", Some(batch_id),
-        serde_json::json!({"source": input.source, "path": input.path})).await;
+    audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        AuditAction::Import,
+        "import_batch",
+        Some(batch_id),
+        serde_json::json!({"source": input.source, "path": input.path}),
+    )
+    .await;
 
     let pool = state.pool.clone();
     let source = input.source.clone();
@@ -137,7 +141,16 @@ async fn run_batch(
         let records = match adapter.records(Some(kind)) {
             Ok(r) => r,
             Err(e) => {
-                log_item(&pool, batch_id, kind, None, "error", Some(e.to_string()), None).await;
+                log_item(
+                    &pool,
+                    batch_id,
+                    kind,
+                    None,
+                    "error",
+                    Some(e.to_string()),
+                    None,
+                )
+                .await;
                 stats["errors"] = serde_json::json!(stats["errors"].as_i64().unwrap_or(0) + 1);
                 continue;
             }
@@ -147,7 +160,16 @@ async fn run_batch(
             match rec {
                 Err(e) => {
                     stats["errors"] = serde_json::json!(stats["errors"].as_i64().unwrap_or(0) + 1);
-                    log_item(&pool, batch_id, kind, None, "error", Some(e.to_string()), None).await;
+                    log_item(
+                        &pool,
+                        batch_id,
+                        kind,
+                        None,
+                        "error",
+                        Some(e.to_string()),
+                        None,
+                    )
+                    .await;
                 }
                 Ok(r) => {
                     let outcome = if dry_run {
@@ -157,16 +179,36 @@ async fn run_batch(
                     };
                     match outcome {
                         Ok(status) => {
-                            let key = if status == "skipped" { "skipped" } else { "imported" };
+                            let key = if status == "skipped" {
+                                "skipped"
+                            } else {
+                                "imported"
+                            };
                             stats[key] = serde_json::json!(stats[key].as_i64().unwrap_or(0) + 1);
-                            log_item(&pool, batch_id, kind, r.source_key.as_deref(), status, None,
-                                     Some(&r)).await;
+                            log_item(
+                                &pool,
+                                batch_id,
+                                kind,
+                                r.source_key.as_deref(),
+                                status,
+                                None,
+                                Some(&r),
+                            )
+                            .await;
                         }
                         Err(e) => {
                             stats["errors"] =
                                 serde_json::json!(stats["errors"].as_i64().unwrap_or(0) + 1);
-                            log_item(&pool, batch_id, kind, r.source_key.as_deref(), "error",
-                                     Some(e), Some(&r)).await;
+                            log_item(
+                                &pool,
+                                batch_id,
+                                kind,
+                                r.source_key.as_deref(),
+                                "error",
+                                Some(e),
+                                Some(&r),
+                            )
+                            .await;
                         }
                     }
                 }
@@ -204,15 +246,17 @@ async fn log_item(
     .bind(source_key)
     .bind(status)
     .bind(error)
-    .bind(record
-        .map(|r| serde_json::json!(r.fields).to_string())
-        .unwrap_or_else(|| "{}".into()))
+    .bind(
+        record
+            .map(|r| serde_json::json!(r.fields).to_string())
+            .unwrap_or_else(|| "{}".into()),
+    )
     .execute(pool)
     .await
     .ok();
 }
 
-fn f<'a>(r: &'a Record, keys: &[&str]) -> Option<String> {
+fn f(r: &Record, keys: &[&str]) -> Option<String> {
     keys.iter().find_map(|k| {
         r.fields
             .iter()
@@ -229,13 +273,12 @@ async fn insert_record(pool: &SqlitePool, r: &Record) -> Result<&'static str, St
         EntityKind::Client => {
             let name = f(r, &["name", "NomClient", "raison_sociale", "Nom"])
                 .ok_or("client.name missing")?;
-            let exists: Option<String> = sqlx::query_scalar(
-                "SELECT id FROM clients WHERE name = ?1",
-            )
-            .bind(&name)
-            .fetch_optional(pool)
-            .await
-            .map_err(|e| e.to_string())?;
+            let exists: Option<String> =
+                sqlx::query_scalar("SELECT id FROM clients WHERE name = ?1")
+                    .bind(&name)
+                    .fetch_optional(pool)
+                    .await
+                    .map_err(|e| e.to_string())?;
             if exists.is_some() {
                 return Ok("skipped");
             }
@@ -287,7 +330,8 @@ async fn insert_record(pool: &SqlitePool, r: &Record) -> Result<&'static str, St
             Ok("imported")
         }
         EntityKind::ProductFamily => {
-            let name = f(r, &["name", "NomFamille", "Famille", "Nom"]).ok_or("family.name missing")?;
+            let name =
+                f(r, &["name", "NomFamille", "Famille", "Nom"]).ok_or("family.name missing")?;
             let code = f(r, &["code", "CodeFamille"])
                 .unwrap_or_else(|| name.chars().take(8).collect::<String>().to_uppercase());
             let exists: Option<String> =
@@ -350,13 +394,13 @@ pub async fn batches(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     auth.require(Module::Admin, Permission::Read)?;
-    let rows = sqlx::query(
-        "SELECT * FROM import_batches ORDER BY started_at DESC LIMIT 100",
-    )
-    .fetch_all(&state.pool)
-    .await
-    .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
-    Ok(Json(serde_json::json!({"batches": rows.iter().map(to_json).collect::<Vec<_>>()})))
+    let rows = sqlx::query("SELECT * FROM import_batches ORDER BY started_at DESC LIMIT 100")
+        .fetch_all(&state.pool)
+        .await
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
+    Ok(Json(
+        serde_json::json!({"batches": rows.iter().map(to_json).collect::<Vec<_>>()}),
+    ))
 }
 
 /// GET /import/batches/{id} — batch detail + per-item results.

@@ -17,7 +17,13 @@ pub async fn record(
     )
     .bind(Uuid::new_v4().to_string())
     .bind(user_id.map(|u| u.to_string()))
-    .bind(serde_json::to_value(action).unwrap_or_default().as_str().unwrap_or("unknown").to_string())
+    .bind(
+        serde_json::to_value(action)
+            .unwrap_or_default()
+            .as_str()
+            .unwrap_or("unknown")
+            .to_string(),
+    )
     .bind(entity_type)
     .bind(entity_id.map(|u| u.to_string()))
     .bind(detail.to_string())

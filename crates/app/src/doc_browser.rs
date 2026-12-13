@@ -105,58 +105,59 @@ impl DocBrowser {
     fn load(&self, cx: &mut Context<Self>) {
         let api = self.client.clone();
         let path = self.tab.path();
-        cx.spawn(async move |this: WeakEntity<DocBrowser>, cx: &mut AsyncApp| {
-            let r = api.get(path).await;
-            this.update(cx, |this, cx| {
-                match r {
-                    Ok(v) => {
-                        this.rows = v
-                            .as_array()
-                            .cloned()
-                            .unwrap_or_default()
-                            .into_iter()
-                            .filter_map(|x| x.as_object().cloned())
-                            .collect();
-                        this.status = format!("{} documents", this.rows.len());
+        cx.spawn(
+            async move |this: WeakEntity<DocBrowser>, cx: &mut AsyncApp| {
+                let r = api.get(path).await;
+                this.update(cx, |this, cx| {
+                    match r {
+                        Ok(v) => {
+                            this.rows = v
+                                .as_array()
+                                .cloned()
+                                .unwrap_or_default()
+                                .into_iter()
+                                .filter_map(|x| x.as_object().cloned())
+                                .collect();
+                            this.status = format!("{} documents", this.rows.len());
+                        }
+                        Err(e) => this.status = format!("Erreur : {e}"),
                     }
-                    Err(e) => this.status = format!("Erreur : {e}"),
-                }
-                cx.notify();
-            })
-            .ok();
-        })
+                    cx.notify();
+                })
+                .ok();
+            },
+        )
         .detach();
     }
 
     fn open(&mut self, id: String, cx: &mut Context<Self>) {
         let api = self.client.clone();
         let path = format!("{}/{id}", self.tab.path());
-        cx.spawn(async move |this: WeakEntity<DocBrowser>, cx: &mut AsyncApp| {
-            let r = api.get(&path).await;
-            this.update(cx, |this, cx| {
-                if let Ok(v) = r {
-                    let doc_key = match this.tab {
-                        Tab::Invoices => "invoice",
-                        Tab::Quotes => "quote",
-                        Tab::Orders => "order",
-                        Tab::Deliveries => "note",
-                    };
-                    this.detail_lines = v["lines"]
-                        .as_array()
-                        .cloned()
-                        .unwrap_or_default()
-                        .into_iter()
-                        .filter_map(|x| x.as_object().cloned())
-                        .collect();
-                    this.detail = Some((
-                        id,
-                        v[doc_key].clone(),
-                    ));
-                }
-                cx.notify();
-            })
-            .ok();
-        })
+        cx.spawn(
+            async move |this: WeakEntity<DocBrowser>, cx: &mut AsyncApp| {
+                let r = api.get(&path).await;
+                this.update(cx, |this, cx| {
+                    if let Ok(v) = r {
+                        let doc_key = match this.tab {
+                            Tab::Invoices => "invoice",
+                            Tab::Quotes => "quote",
+                            Tab::Orders => "order",
+                            Tab::Deliveries => "note",
+                        };
+                        this.detail_lines = v["lines"]
+                            .as_array()
+                            .cloned()
+                            .unwrap_or_default()
+                            .into_iter()
+                            .filter_map(|x| x.as_object().cloned())
+                            .collect();
+                        this.detail = Some((id, v[doc_key].clone()));
+                    }
+                    cx.notify();
+                })
+                .ok();
+            },
+        )
         .detach();
     }
 
@@ -177,26 +178,28 @@ impl DocBrowser {
         };
         self.status = "…".into();
         cx.notify();
-        cx.spawn(async move |this: WeakEntity<DocBrowser>, cx: &mut AsyncApp| {
-            let r = api.post(&path, body).await;
-            this.update(cx, |this, cx| {
-                match r {
-                    Ok(v) => {
-                        let num = v["number"].as_str().unwrap_or("");
-                        this.status = if num.is_empty() {
-                            "OK".into()
-                        } else {
-                            format!("→ {num}")
-                        };
-                        this.detail = None;
-                        this.load(cx);
+        cx.spawn(
+            async move |this: WeakEntity<DocBrowser>, cx: &mut AsyncApp| {
+                let r = api.post(&path, body).await;
+                this.update(cx, |this, cx| {
+                    match r {
+                        Ok(v) => {
+                            let num = v["number"].as_str().unwrap_or("");
+                            this.status = if num.is_empty() {
+                                "OK".into()
+                            } else {
+                                format!("→ {num}")
+                            };
+                            this.detail = None;
+                            this.load(cx);
+                        }
+                        Err(e) => this.status = format!("Erreur : {e}"),
                     }
-                    Err(e) => this.status = format!("Erreur : {e}"),
-                }
-                cx.notify();
-            })
-            .ok();
-        })
+                    cx.notify();
+                })
+                .ok();
+            },
+        )
         .detach();
     }
 
@@ -225,12 +228,15 @@ impl Render for DocBrowser {
                     .bg(if active { rgb(0x2f81f7) } else { rgb(0x30363d) })
                     .cursor_pointer()
                     .child(t.label())
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _e, _w, cx| {
-                        this.tab = *t;
-                        this.detail = None;
-                        this.load(cx);
-                        cx.notify();
-                    })),
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _e, _w, cx| {
+                            this.tab = *t;
+                            this.detail = None;
+                            this.load(cx);
+                            cx.notify();
+                        }),
+                    ),
             );
         }
 
@@ -243,25 +249,48 @@ impl Render for DocBrowser {
             .w(px(460.))
             .gap_1();
         for (i, row) in self.rows.iter().enumerate() {
-            let num = row.get("number").and_then(|v| v.as_str()).unwrap_or("?").to_string();
-            let date = row.get("date").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-            let st = row.get("status").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-            let id = row.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+            let num = row
+                .get("number")
+                .and_then(|v| v.as_str())
+                .unwrap_or("?")
+                .to_string();
+            let date = row
+                .get("date")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let st = row
+                .get("status")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let id = row
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
             list = list.child(
                 div()
                     .id(SharedString::from(format!("doc-{i}")))
                     .p_2()
                     .rounded_md()
-                    .bg(if i % 2 == 0 { rgb(0x141a22) } else { rgb(0x10151c) })
+                    .bg(if i % 2 == 0 {
+                        rgb(0x141a22)
+                    } else {
+                        rgb(0x10151c)
+                    })
                     .cursor_pointer()
                     .flex()
                     .gap_3()
                     .child(div().w(px(120.)).child(num))
                     .child(div().w(px(100.)).child(date))
                     .child(div().text_color(rgb(0x8b949e)).child(st))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _e, _w, cx| {
-                        this.open(id.clone(), cx);
-                    })),
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _e, _w, cx| {
+                            this.open(id.clone(), cx);
+                        }),
+                    ),
             );
         }
 
@@ -277,9 +306,13 @@ impl Render for DocBrowser {
                     Value::String(s) => s,
                     other => other.to_string(),
                 };
-                fields = fields.child(div().flex().gap_2().child(
-                    div().w(px(150.)).text_color(rgb(0x8b949e)).child(k),
-                ).child(div().child(val)));
+                fields = fields.child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(div().w(px(150.)).text_color(rgb(0x8b949e)).child(k))
+                        .child(div().child(val)),
+                );
             }
             detail_pane = detail_pane.child(fields);
             for l in &self.detail_lines {
@@ -288,11 +321,12 @@ impl Render for DocBrowser {
                     l.get("quantity").and_then(|v| v.as_str()).unwrap_or(""),
                     l.get("label").and_then(|v| v.as_str()).unwrap_or(""),
                     l.get("unit_price").and_then(|v| v.as_str()).unwrap_or(""),
-                    l.get("tax_group").and_then(|v| v.as_str()).unwrap_or_default(),
+                    l.get("tax_group")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or_default(),
                 );
-                detail_pane = detail_pane.child(
-                    div().text_sm().text_color(rgb(0x8b949e)).child(line),
-                );
+                detail_pane =
+                    detail_pane.child(div().text_sm().text_color(rgb(0x8b949e)).child(line));
             }
             let mut actions = div().flex().gap_2().flex_wrap();
             for a in self.actions_for() {
@@ -306,16 +340,22 @@ impl Render for DocBrowser {
                         .text_color(white())
                         .cursor_pointer()
                         .child(a.label())
-                        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _e, _w, cx| {
-                            this.act(a, cx);
-                        })),
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _e, _w, cx| {
+                                this.act(a, cx);
+                            }),
+                        ),
                 );
             }
             detail_pane = detail_pane.child(actions);
             detail_pane = detail_pane.child(div().w(px(220.)).child(self.void_reason.clone()));
         } else {
             detail_pane = detail_pane.child(
-                div().text_sm().text_color(rgb(0x8b949e)).child("Sélectionnez un document"),
+                div()
+                    .text_sm()
+                    .text_color(rgb(0x8b949e))
+                    .child("Sélectionnez un document"),
             );
         }
 
@@ -325,7 +365,20 @@ impl Render for DocBrowser {
             .flex_col()
             .gap_4()
             .child(tabs)
-            .child(div().flex().gap_4().flex_1().overflow_hidden().child(list).child(detail_pane))
-            .child(div().text_sm().text_color(rgb(0x8b949e)).child(self.status.clone()))
+            .child(
+                div()
+                    .flex()
+                    .gap_4()
+                    .flex_1()
+                    .overflow_hidden()
+                    .child(list)
+                    .child(detail_pane),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(0x8b949e))
+                    .child(self.status.clone()),
+            )
     }
 }

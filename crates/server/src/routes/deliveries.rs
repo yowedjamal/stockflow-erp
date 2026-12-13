@@ -8,10 +8,10 @@ use serde::Deserialize;
 use sqlx::FromRow;
 use uuid::Uuid;
 
+use super::shared::to_json;
 use crate::audit;
 use crate::auth::{ApiError, AuthUser};
 use crate::state::AppState;
-use super::shared::to_json;
 
 #[derive(FromRow, serde::Serialize)]
 pub struct DeliveryRow {
@@ -86,10 +86,20 @@ pub async fn void_note(
     .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?
     .rows_affected();
     if n == 0 {
-        return Err(ApiError(StatusCode::NOT_FOUND, "delivery note not found or already voided"));
+        return Err(ApiError(
+            StatusCode::NOT_FOUND,
+            "delivery note not found or already voided",
+        ));
     }
-    audit::record(&state.pool, Some(auth.user.id), AuditAction::Void,
-        "delivery_note", Some(id), serde_json::json!({"reason": input.reason})).await;
+    audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        AuditAction::Void,
+        "delivery_note",
+        Some(id),
+        serde_json::json!({"reason": input.reason}),
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -100,12 +110,13 @@ pub async fn mark_delivered(
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
     auth.require(Module::Sales, Permission::Update)?;
-    let n = sqlx::query("UPDATE delivery_notes SET status='delivered' WHERE id=?1 AND status='draft'")
-        .bind(id.to_string())
-        .execute(&state.pool)
-        .await
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?
-        .rows_affected();
+    let n =
+        sqlx::query("UPDATE delivery_notes SET status='delivered' WHERE id=?1 AND status='draft'")
+            .bind(id.to_string())
+            .execute(&state.pool)
+            .await
+            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?
+            .rows_affected();
     if n == 0 {
         return Err(ApiError(StatusCode::CONFLICT, "not a draft delivery note"));
     }

@@ -35,7 +35,12 @@ impl AppView {
         let sub = cx.subscribe(&login, |this, _e, ev: &LoggedIn, cx| {
             this.enter_app(ev.session.clone(), cx);
         });
-        AppView { login, onboarding: None, shell: None, _subs: vec![sub] }
+        AppView {
+            login,
+            onboarding: None,
+            shell: None,
+            _subs: vec![sub],
+        }
     }
 
     fn enter_app(&mut self, session: best_domain::Session, cx: &mut Context<Self>) {

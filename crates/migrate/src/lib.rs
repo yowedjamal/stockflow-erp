@@ -55,8 +55,10 @@ pub trait SourceAdapter {
     fn kind(&self) -> &'static str;
     /// Stream records; `entity_hint` narrows to one logical file/table when the
     /// source contains several.
-    fn records(&self, entity_hint: Option<EntityKind>)
-        -> Result<Box<dyn Iterator<Item = Result<Record, MigrateError>>>, MigrateError>;
+    fn records(
+        &self,
+        entity_hint: Option<EntityKind>,
+    ) -> Result<Box<dyn Iterator<Item = Result<Record, MigrateError>>>, MigrateError>;
 }
 
 pub use pipeline::{DryRunSink, ImportOutcome, ItemResult, ItemStatus, Pipeline, Sink};

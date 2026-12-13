@@ -78,7 +78,10 @@ pub struct Client {
 
 impl Client {
     pub fn new(token: String) -> Self {
-        Client { token, http: reqwest::Client::new() }
+        Client {
+            token,
+            http: reqwest::Client::new(),
+        }
     }
 
     pub async fn get(&self, path: &str) -> anyhow::Result<Value> {

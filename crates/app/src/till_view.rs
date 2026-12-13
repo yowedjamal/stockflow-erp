@@ -79,7 +79,9 @@ impl TillView {
     }
 
     fn open(&mut self, cx: &mut Context<Self>) {
-        let Some(till) = self.tills.get(self.till_idx) else { return };
+        let Some(till) = self.tills.get(self.till_idx) else {
+            return;
+        };
         let api = self.client.clone();
         let body = json!({
             "till_id": till.id,
@@ -177,12 +179,16 @@ impl Render for TillView {
                                     .bg(rgb(0x30363d))
                                     .cursor_pointer()
                                     .child(format!("{} ▶", till_label))
-                                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _e, _w, cx| {
-                                        if !this.tills.is_empty() {
-                                            this.till_idx = (this.till_idx + 1) % this.tills.len();
-                                            cx.notify();
-                                        }
-                                    })),
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(|this, _e, _w, cx| {
+                                            if !this.tills.is_empty() {
+                                                this.till_idx =
+                                                    (this.till_idx + 1) % this.tills.len();
+                                                cx.notify();
+                                            }
+                                        }),
+                                    ),
                             ),
                     )
                     .child(
@@ -201,9 +207,12 @@ impl Render for TillView {
                                     .text_color(white())
                                     .cursor_pointer()
                                     .child("Ouvrir (fond de caisse)")
-                                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _e, _w, cx| {
-                                        this.open(cx);
-                                    })),
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(|this, _e, _w, cx| {
+                                            this.open(cx);
+                                        }),
+                                    ),
                             )
                             .child(
                                 div()
@@ -215,13 +224,26 @@ impl Render for TillView {
                                     .text_color(white())
                                     .cursor_pointer()
                                     .child("Clôturer (compté)")
-                                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _e, _w, cx| {
-                                        this.close(cx);
-                                    })),
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(|this, _e, _w, cx| {
+                                            this.close(cx);
+                                        }),
+                                    ),
                             ),
                     )
-                    .child(div().text_sm().text_color(rgb(0x6fd08c)).child(self.gap_report.clone())),
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(0x6fd08c))
+                            .child(self.gap_report.clone()),
+                    ),
             )
-            .child(div().text_sm().text_color(rgb(0x8b949e)).child(self.status.clone()))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(0x8b949e))
+                    .child(self.status.clone()),
+            )
     }
 }

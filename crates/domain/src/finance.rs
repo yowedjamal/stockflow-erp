@@ -27,7 +27,7 @@ pub struct ChargeOperation {
     pub id: Uuid,
     pub charge_type_id: Uuid,
     pub date: NaiveDate,
-    pub amount: Decimal, // was montantcCharge
+    pub amount: Decimal,                           // was montantcCharge
     pub entered_at: chrono::DateTime<chrono::Utc>, // was SaisiLe
     pub label: String,
 }

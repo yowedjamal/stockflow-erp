@@ -59,8 +59,14 @@ async fn load_settings(pool: &SqlitePool) -> Result<FiscalSettings, ApiError> {
             .unwrap_or(DEFAULT_BASE)
             .trim_end_matches('/')
             .to_string(),
-        ifu: r.get::<Option<&str>, _>("ifu").unwrap_or_default().to_string(),
-        api_token: r.get::<Option<&str>, _>("api_token").unwrap_or_default().to_string(),
+        ifu: r
+            .get::<Option<&str>, _>("ifu")
+            .unwrap_or_default()
+            .to_string(),
+        api_token: r
+            .get::<Option<&str>, _>("api_token")
+            .unwrap_or_default()
+            .to_string(),
     })
 }
 
@@ -73,7 +79,15 @@ pub async fn get_settings(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     auth.require(Module::Fiscal, Permission::Read)?;
     let s = load_settings(&state.pool).await?;
-    let tail: String = s.api_token.chars().rev().take(4).collect::<String>().chars().rev().collect();
+    let tail: String = s
+        .api_token
+        .chars()
+        .rev()
+        .take(4)
+        .collect::<String>()
+        .chars()
+        .rev()
+        .collect();
     Ok(Json(serde_json::json!({
         "enabled": s.enabled,
         "auto_normalize": s.auto_normalize,
@@ -120,8 +134,15 @@ pub async fn put_settings(
     .execute(&state.pool)
     .await
     .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
-    audit::record(&state.pool, Some(auth.user.id), AuditAction::Update,
-        "fiscal_settings", None, serde_json::json!({})).await;
+    audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        AuditAction::Update,
+        "fiscal_settings",
+        None,
+        serde_json::json!({}),
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -315,15 +336,23 @@ pub async fn certify(
         .execute(pool)
         .await
         .map_err(|_| bad())?;
-        return Ok(serde_json::json!({"certification_id": cert_id, "status": "failed", "error": err}));
+        return Ok(
+            serde_json::json!({"certification_id": cert_id, "status": "failed", "error": err}),
+        );
     };
 
     // Phase 2 — confirm, get the security elements.
-    let sec = http.put(&uid, "confirm").await.unwrap_or(serde_json::Value::Null);
+    let sec = http
+        .put(&uid, "confirm")
+        .await
+        .unwrap_or(serde_json::Value::Null);
     let error_code = sec.get("errorCode").and_then(|v| v.as_str()).unwrap_or("");
     let ok = sec.get("qrCode").is_some() || error_code == "0" || error_code == "S0";
     let status = if ok { "done" } else { "failed" };
-    let cert_ref = sec.get("codeMECeFDGI").and_then(|v| v.as_str()).map(String::from);
+    let cert_ref = sec
+        .get("codeMECeFDGI")
+        .and_then(|v| v.as_str())
+        .map(String::from);
 
     sqlx::query(
         "UPDATE fiscal_certifications SET status=?1, responded_at=datetime('now'),
@@ -402,10 +431,17 @@ pub async fn status(
     if s.api_token.is_empty() {
         return Err(ApiError(StatusCode::BAD_REQUEST, "no api_token configured"));
     }
-    let http = Http { client: reqwest::Client::new(), base: s.base_url, token: s.api_token };
+    let http = Http {
+        client: reqwest::Client::new(),
+        base: s.base_url,
+        token: s.api_token,
+    };
     match http.get("/api/info/status").await {
         Ok(v) => Ok(Json(v)),
-        Err(_e) => Err(ApiError(StatusCode::BAD_GATEWAY, "fiscal endpoint unreachable")),
+        Err(_e) => Err(ApiError(
+            StatusCode::BAD_GATEWAY,
+            "fiscal endpoint unreachable",
+        )),
     }
 }
 
@@ -413,30 +449,156 @@ pub async fn status(
 
 /// The 20 mandatory test cases from annexe 2 of the declaration form.
 /// Each entry: (invoice_type, items [(label, tax_group, qty, tax_specific)], aib, client)
-fn test_cases() -> Vec<(i64, &'static str, Vec<(&'static str, &'static str, f64, i64)>, Option<&'static str>, bool)> {
-    const A: &str = "A"; const B: &str = "B"; const C: &str = "C";
-    const D: &str = "D"; const E: &str = "E";
+type TestItem = (&'static str, &'static str, f64, i64);
+type TestCase = (i64, &'static str, Vec<TestItem>, Option<&'static str>, bool);
+
+fn test_cases() -> Vec<TestCase> {
+    const A: &str = "A";
+    const B: &str = "B";
+    const C: &str = "C";
+    const D: &str = "D";
+    const E: &str = "E";
     vec![
-        ( 1, "FV", vec![("Article exonéré", A, 1.0, 0)], None, false),
-        ( 2, "FV", vec![("Article taxable", B, 1.0, 0)], None, false),
-        ( 3, "FV", vec![("Article exonéré", A, 2.0, 0), ("Article taxable", B, 3.0, 0)], None, false),
-        ( 4, "FV", vec![("Article exonéré", A, 2.5, 0), ("Article taxable", B, 3.25, 0)], None, false),
-        ( 5, "FV", vec![("Article exonéré", A, 2.0, 0), ("Article taxable", B, 3.0, 0)], None, true),
-        ( 6, "FA", vec![("Article exonéré", A, 2.0, 0), ("Article taxable", B, 3.0, 0)], None, true),
-        ( 7, "FV", vec![("Article taxable", B, 3.0, 100)], None, true),
-        ( 8, "FV", vec![("Article exonéré", A, 2.0, 0), ("Article taxable", B, 3.0, 0)], Some("B"), false),
-        ( 9, "FV", vec![("Article exonéré", A, 2.0, 0), ("Article taxable", B, 3.0, 0)], Some("A"), true),
-        (10, "FV", vec![("Article exonéré", A, 2.0, 0), ("Article taxable", B, 3.0, 100)], Some("B"), false),
+        (1, "FV", vec![("Article exonéré", A, 1.0, 0)], None, false),
+        (2, "FV", vec![("Article taxable", B, 1.0, 0)], None, false),
+        (
+            3,
+            "FV",
+            vec![
+                ("Article exonéré", A, 2.0, 0),
+                ("Article taxable", B, 3.0, 0),
+            ],
+            None,
+            false,
+        ),
+        (
+            4,
+            "FV",
+            vec![
+                ("Article exonéré", A, 2.5, 0),
+                ("Article taxable", B, 3.25, 0),
+            ],
+            None,
+            false,
+        ),
+        (
+            5,
+            "FV",
+            vec![
+                ("Article exonéré", A, 2.0, 0),
+                ("Article taxable", B, 3.0, 0),
+            ],
+            None,
+            true,
+        ),
+        (
+            6,
+            "FA",
+            vec![
+                ("Article exonéré", A, 2.0, 0),
+                ("Article taxable", B, 3.0, 0),
+            ],
+            None,
+            true,
+        ),
+        (7, "FV", vec![("Article taxable", B, 3.0, 100)], None, true),
+        (
+            8,
+            "FV",
+            vec![
+                ("Article exonéré", A, 2.0, 0),
+                ("Article taxable", B, 3.0, 0),
+            ],
+            Some("B"),
+            false,
+        ),
+        (
+            9,
+            "FV",
+            vec![
+                ("Article exonéré", A, 2.0, 0),
+                ("Article taxable", B, 3.0, 0),
+            ],
+            Some("A"),
+            true,
+        ),
+        (
+            10,
+            "FV",
+            vec![
+                ("Article exonéré", A, 2.0, 0),
+                ("Article taxable", B, 3.0, 100),
+            ],
+            Some("B"),
+            false,
+        ),
         (11, "FV", vec![("Article taxable", B, 2.0, 50)], None, true), // taxe de séjour via taxSpecific
-        (12, "FV", vec![("Article régime d'exception", D, 2.0, 0)], None, false),
-        (13, "FV", vec![("Article régime d'exception", D, 2.0, 100)], None, false),
-        (14, "FV", vec![("Article régime fiscal TPS", E, 2.0, 0)], None, false),
-        (15, "FV", vec![("Article régime fiscal TPS", E, 2.0, 100)], None, false),
-        (16, "EV", vec![("Article exportation", C, 2.0, 0)], None, false),
-        (17, "EV", vec![("Article exonéré", A, 2.0, 0), ("Article exportation", C, 3.0, 0)], None, false),
-        (18, "EA", vec![("Article exportation", C, 2.0, 0)], None, false),
-        (19, "EV", vec![("Article régime fiscal TPS", E, 2.0, 0)], None, false),
-        (20, "EA", vec![("Article régime fiscal TPS", E, 2.0, 0)], None, false),
+        (
+            12,
+            "FV",
+            vec![("Article régime d'exception", D, 2.0, 0)],
+            None,
+            false,
+        ),
+        (
+            13,
+            "FV",
+            vec![("Article régime d'exception", D, 2.0, 100)],
+            None,
+            false,
+        ),
+        (
+            14,
+            "FV",
+            vec![("Article régime fiscal TPS", E, 2.0, 0)],
+            None,
+            false,
+        ),
+        (
+            15,
+            "FV",
+            vec![("Article régime fiscal TPS", E, 2.0, 100)],
+            None,
+            false,
+        ),
+        (
+            16,
+            "EV",
+            vec![("Article exportation", C, 2.0, 0)],
+            None,
+            false,
+        ),
+        (
+            17,
+            "EV",
+            vec![
+                ("Article exonéré", A, 2.0, 0),
+                ("Article exportation", C, 3.0, 0),
+            ],
+            None,
+            false,
+        ),
+        (
+            18,
+            "EA",
+            vec![("Article exportation", C, 2.0, 0)],
+            None,
+            false,
+        ),
+        (
+            19,
+            "EV",
+            vec![("Article régime fiscal TPS", E, 2.0, 0)],
+            None,
+            false,
+        ),
+        (
+            20,
+            "EA",
+            vec![("Article régime fiscal TPS", E, 2.0, 0)],
+            None,
+            false,
+        ),
     ]
 }
 
@@ -460,7 +622,10 @@ pub async fn run_test_suite(
             base: settings.base_url,
             token: settings.api_token,
         };
-        sqlx::query("DELETE FROM fiscal_test_runs").execute(&pool).await.ok();
+        sqlx::query("DELETE FROM fiscal_test_runs")
+            .execute(&pool)
+            .await
+            .ok();
         for (n, typ, items, aib, client_named) in test_cases() {
             let total: i64 = items
                 .iter()
@@ -494,7 +659,8 @@ pub async fn run_test_suite(
             let run_id = Uuid::new_v4();
             let first = http.post_invoice(&payload).await;
             let uid = first
-                .as_ref().ok()
+                .as_ref()
+                .ok()
                 .and_then(|v| v.get("uid").and_then(|u| u.as_str()).map(String::from));
             let (status, sec, err) = if let Some(uid) = uid {
                 match http.put(&uid, "confirm").await {
@@ -502,8 +668,11 @@ pub async fn run_test_suite(
                     Err(e) => ("failed", serde_json::Value::Null, Some(e)),
                 }
             } else {
-                ("failed", serde_json::Value::Null,
-                 Some(first.err().unwrap_or_else(|| "no uid".into())))
+                (
+                    "failed",
+                    serde_json::Value::Null,
+                    Some(first.err().unwrap_or_else(|| "no uid".into())),
+                )
             };
             sqlx::query(
                 "INSERT INTO fiscal_test_runs (id, test_number, invoice_type, request_payload,
@@ -542,13 +711,15 @@ pub async fn test_suite_status(
     .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
     let items: Vec<_> = rows
         .iter()
-        .map(|r| serde_json::json!({
-            "test_number": r.get::<i64, _>("test_number"),
-            "invoice_type": r.get::<&str, _>("invoice_type"),
-            "status": r.get::<&str, _>("status"),
-            "error": r.get::<Option<&str>, _>("error_desc"),
-            "code_mecef_dgi": r.get::<Option<&str>, _>("code_mecef_dgi"),
-        }))
+        .map(|r| {
+            serde_json::json!({
+                "test_number": r.get::<i64, _>("test_number"),
+                "invoice_type": r.get::<&str, _>("invoice_type"),
+                "status": r.get::<&str, _>("status"),
+                "error": r.get::<Option<&str>, _>("error_desc"),
+                "code_mecef_dgi": r.get::<Option<&str>, _>("code_mecef_dgi"),
+            })
+        })
         .collect();
     Ok(Json(serde_json::json!({"tests": items})))
 }
@@ -563,7 +734,9 @@ pub async fn declaration(
     let bad = || ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error");
 
     let c = sqlx::query("SELECT * FROM company LIMIT 1")
-        .fetch_optional(&state.pool).await.map_err(|_| bad())?
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(|_| bad())?
         .ok_or(ApiError(StatusCode::NOT_FOUND, "company not configured"))?;
     let s = load_settings(&state.pool).await?;
     let g = |k: &str| c.get::<Option<String>, _>(k).unwrap_or_default();
@@ -572,7 +745,9 @@ pub async fn declaration(
         "SELECT test_number, invoice_type, status, code_mecef_dgi, qr_code
          FROM fiscal_test_runs ORDER BY test_number",
     )
-    .fetch_all(&state.pool).await.map_err(|_| bad())?;
+    .fetch_all(&state.pool)
+    .await
+    .map_err(|_| bad())?;
     let mut rows = String::new();
     for t in &tests {
         rows.push_str(&format!(
@@ -634,13 +809,18 @@ puis envoi à <b>emecefbenin@finances.bj</b>.</p>
         phone = g("phone"),
         email = g("email"),
         ver = env!("CARGO_PKG_VERSION"),
-        ntests = tests.iter().filter(|t| t.get::<&str, _>("status") == "done").count(),
+        ntests = tests
+            .iter()
+            .filter(|t| t.get::<&str, _>("status") == "done")
+            .count(),
         rows = rows,
     );
 
     Ok((
-        [(header::CONTENT_DISPOSITION,
-          "attachment; filename=\"auto-declaration-sfe.html\"".to_string())],
+        [(
+            header::CONTENT_DISPOSITION,
+            "attachment; filename=\"auto-declaration-sfe.html\"".to_string(),
+        )],
         html,
     ))
 }

@@ -89,8 +89,15 @@ pub async fn create(
     .execute(&state.pool)
     .await
     .map_err(|_| ApiError(StatusCode::CONFLICT, "reference already exists"))?;
-    audit::record(&state.pool, Some(auth.user.id), AuditAction::Create, "product", Some(id),
-        serde_json::json!({"reference": input.reference})).await;
+    audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        AuditAction::Create,
+        "product",
+        Some(id),
+        serde_json::json!({"reference": input.reference}),
+    )
+    .await;
     Ok(Json(serde_json::json!({"id": id})))
 }
 
@@ -122,7 +129,14 @@ pub async fn update(
     if n == 0 {
         return Err(ApiError(StatusCode::NOT_FOUND, "product not found"));
     }
-    audit::record(&state.pool, Some(auth.user.id), AuditAction::Update, "product", Some(id),
-        serde_json::json!({})).await;
+    audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        AuditAction::Update,
+        "product",
+        Some(id),
+        serde_json::json!({}),
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }

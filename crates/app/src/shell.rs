@@ -78,21 +78,20 @@ impl ShellView {
             form: None,
             _subs: Vec::new(),
         };
-        cx.spawn(async move |this: WeakEntity<ShellView>, cx: &mut AsyncApp| {
-            let mods = api::fetch_modules().await.unwrap_or_default();
-            this.update(cx, |this, cx| {
-                // Filter the manifest by the session's grants — a cashier never
-                // sees the Admin entry (was: DROITS table driving menu build).
-                this.modules = mods
-                    .into_iter()
-                    .filter(|m| this.allowed(&m.id))
-                    .collect();
-                this.status = format!("Connecté : {}", this.session.user.display_name);
-                this.load(cx);
-                cx.notify();
-            })
-            .ok();
-        })
+        cx.spawn(
+            async move |this: WeakEntity<ShellView>, cx: &mut AsyncApp| {
+                let mods = api::fetch_modules().await.unwrap_or_default();
+                this.update(cx, |this, cx| {
+                    // Filter the manifest by the session's grants — a cashier never
+                    // sees the Admin entry (was: DROITS table driving menu build).
+                    this.modules = mods.into_iter().filter(|m| this.allowed(&m.id)).collect();
+                    this.status = format!("Connecté : {}", this.session.user.display_name);
+                    this.load(cx);
+                    cx.notify();
+                })
+                .ok();
+            },
+        )
         .detach();
         view
     }
@@ -101,8 +100,7 @@ impl ShellView {
         if self.session.user.is_supervisor {
             return true;
         }
-        let module: Option<Module> =
-            serde_json::from_str(&format!("\"{module_id}\"")).ok();
+        let module: Option<Module> = serde_json::from_str(&format!("\"{module_id}\"")).ok();
         module.is_some_and(|m| {
             self.session
                 .grants
@@ -112,7 +110,9 @@ impl ShellView {
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
-        let Some(m) = self.modules.get(self.selected) else { return };
+        let Some(m) = self.modules.get(self.selected) else {
+            return;
+        };
         let Some(path) = list_endpoint(&m.id) else {
             self.headers.clear();
             self.rows.clear();
@@ -123,29 +123,31 @@ impl ShellView {
         let client = self.client.clone();
         self.status = "Chargement…".into();
         cx.notify();
-        cx.spawn(async move |this: WeakEntity<ShellView>, cx: &mut AsyncApp| {
-            let result = client.get(path).await;
-            this.update(cx, |this, cx| {
-                match result {
-                    Ok(v) => {
-                        let rows = extract_rows(&v);
-                        this.headers = rows
-                            .first()
-                            .map(|r| r.keys().cloned().collect())
-                            .unwrap_or_default();
-                        this.status = format!("{} lignes", rows.len());
-                        this.rows = rows;
+        cx.spawn(
+            async move |this: WeakEntity<ShellView>, cx: &mut AsyncApp| {
+                let result = client.get(path).await;
+                this.update(cx, |this, cx| {
+                    match result {
+                        Ok(v) => {
+                            let rows = extract_rows(&v);
+                            this.headers = rows
+                                .first()
+                                .map(|r| r.keys().cloned().collect())
+                                .unwrap_or_default();
+                            this.status = format!("{} lignes", rows.len());
+                            this.rows = rows;
+                        }
+                        Err(e) => {
+                            this.status = format!("Erreur : {e}");
+                            this.rows.clear();
+                            this.headers.clear();
+                        }
                     }
-                    Err(e) => {
-                        this.status = format!("Erreur : {e}");
-                        this.rows.clear();
-                        this.headers.clear();
-                    }
-                }
-                cx.notify();
-            })
-            .ok();
-        })
+                    cx.notify();
+                })
+                .ok();
+            },
+        )
         .detach();
     }
 
@@ -191,10 +193,11 @@ impl ShellView {
         table = table.child(head);
         let mut body = div().flex().flex_col().id("grid-body").overflow_y_scroll();
         for (i, row) in self.rows.iter().enumerate() {
-            let mut line = div()
-                .flex()
-                .p_2()
-                .bg(if i % 2 == 0 { rgb(0x141a22) } else { rgb(0x10151c) });
+            let mut line = div().flex().p_2().bg(if i % 2 == 0 {
+                rgb(0x141a22)
+            } else {
+                rgb(0x10151c)
+            });
             for h in &self.headers {
                 let cell = row
                     .get(h)
@@ -225,7 +228,11 @@ impl Render for ShellView {
             .child(div().text_lg().child("best-erp"));
 
         for (i, m) in self.modules.iter().enumerate() {
-            let bg = if i == self.selected { rgb(0x2f81f7) } else { rgb(0x14202b) };
+            let bg = if i == self.selected {
+                rgb(0x2f81f7)
+            } else {
+                rgb(0x14202b)
+            };
             sidebar = sidebar.child(
                 div()
                     .id(SharedString::from(m.id.clone()))
@@ -234,17 +241,20 @@ impl Render for ShellView {
                     .bg(bg)
                     .cursor_pointer()
                     .child(m.label.clone())
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _e, _w, cx| {
-                        this.selected = i;
-                        this.editor = None;
-                        this.fiscal = None;
-                        this.import = None;
-                        this.till = None;
-                        this.docs = None;
-                        this.form = None;
-                        this.load(cx);
-                        cx.notify();
-                    })),
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _e, _w, cx| {
+                            this.selected = i;
+                            this.editor = None;
+                            this.fiscal = None;
+                            this.import = None;
+                            this.till = None;
+                            this.docs = None;
+                            this.form = None;
+                            this.load(cx);
+                            cx.notify();
+                        }),
+                    ),
             );
         }
 
@@ -255,7 +265,11 @@ impl Render for ShellView {
             .unwrap_or_else(|| "best-erp".into());
 
         // Dedicated screens for the modules that have one; generic grid else.
-        let module_id = self.modules.get(self.selected).map(|m| m.id.as_str()).unwrap_or("");
+        let module_id = self
+            .modules
+            .get(self.selected)
+            .map(|m| m.id.as_str())
+            .unwrap_or("");
         if self.fiscal.is_none() && module_id == "fiscal" {
             self.fiscal = Some(cx.new(|cx| FiscalView::new(self.client.clone(), cx)));
         }
@@ -302,9 +316,12 @@ impl Render for ShellView {
                                 .text_color(white())
                                 .cursor_pointer()
                                 .child("Nouvelle facture")
-                                .on_mouse_down(MouseButton::Left, cx.listener(|this, _e, _w, cx| {
-                                    this.open_editor(EditorKind::Invoice, cx);
-                                })),
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, _e, _w, cx| {
+                                        this.open_editor(EditorKind::Invoice, cx);
+                                    }),
+                                ),
                         )
                         .child(
                             div()
@@ -315,9 +332,12 @@ impl Render for ShellView {
                                 .bg(rgb(0x30363d))
                                 .cursor_pointer()
                                 .child("Nouveau devis")
-                                .on_mouse_down(MouseButton::Left, cx.listener(|this, _e, _w, cx| {
-                                    this.open_editor(EditorKind::Quote, cx);
-                                })),
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, _e, _w, cx| {
+                                        this.open_editor(EditorKind::Quote, cx);
+                                    }),
+                                ),
                         ),
                 )
                 .child(d.clone())
@@ -341,14 +361,25 @@ impl Render for ShellView {
                         .text_color(white())
                         .cursor_pointer()
                         .w(px(170.))
-                        .child(if fk == FormKind::Client { "+ Client" } else { "+ Produit" })
-                        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _e, _w, cx| {
-                            this.open_form(fk, cx);
-                        })),
+                        .child(if fk == FormKind::Client {
+                            "+ Client"
+                        } else {
+                            "+ Produit"
+                        })
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _e, _w, cx| {
+                                this.open_form(fk, cx);
+                            }),
+                        ),
                 );
             }
-            pane.child(self.render_grid(cx))
-                .child(div().text_sm().text_color(rgb(0x8b949e)).child(self.status.clone()))
+            pane.child(self.render_grid(cx)).child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(0x8b949e))
+                    .child(self.status.clone()),
+            )
         };
 
         div()

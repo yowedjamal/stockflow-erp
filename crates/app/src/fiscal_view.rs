@@ -38,7 +38,10 @@ fn btn(
         .text_color(white())
         .cursor_pointer()
         .child(label.into())
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _e, _w, cx| on(this, cx)))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _e, _w, cx| on(this, cx)),
+        )
 }
 
 impl FiscalView {
@@ -46,9 +49,7 @@ impl FiscalView {
         let mut view = FiscalView {
             client,
             ifu_input: cx.new(|cx| TextInput::new("IFU (13 chiffres)", cx)),
-            endpoint_input: cx.new(|cx| {
-                TextInput::new("https://api.impots.bj/sygmef-emcf", cx)
-            }),
+            endpoint_input: cx.new(|cx| TextInput::new("https://api.impots.bj/sygmef-emcf", cx)),
             token_input: cx.new(|cx| TextInput::new("Token JWT e-MCeF", cx).masked(true)),
             enabled: false,
             auto_normalize: false,
@@ -62,49 +63,54 @@ impl FiscalView {
 
     fn refresh_all(&mut self, cx: &mut Context<Self>) {
         let api = self.client.clone();
-        cx.spawn(async move |this: WeakEntity<FiscalView>, cx: &mut AsyncApp| {
-            let settings = api.get("/fiscal/settings").await;
-            let tests = api.get("/fiscal/test-suite").await;
-            this.update(cx, |this, cx| {
-                if let Ok(s) = settings {
-                    this.enabled = s["enabled"].as_bool().unwrap_or(false);
-                    this.auto_normalize = s["auto_normalize"].as_bool().unwrap_or(false);
-                    this.ifu_input.update(cx, |i, _| {
-                        i.text = s["ifu"].as_str().unwrap_or_default().into()
-                    });
-                    if let Some(ep) = s["endpoint_url"].as_str() {
-                        this.endpoint_input.update(cx, |i, _| i.text = ep.into());
+        cx.spawn(
+            async move |this: WeakEntity<FiscalView>, cx: &mut AsyncApp| {
+                let settings = api.get("/fiscal/settings").await;
+                let tests = api.get("/fiscal/test-suite").await;
+                this.update(cx, |this, cx| {
+                    if let Ok(s) = settings {
+                        this.enabled = s["enabled"].as_bool().unwrap_or(false);
+                        this.auto_normalize = s["auto_normalize"].as_bool().unwrap_or(false);
+                        this.ifu_input.update(cx, |i, _| {
+                            i.text = s["ifu"].as_str().unwrap_or_default().into()
+                        });
+                        if let Some(ep) = s["endpoint_url"].as_str() {
+                            this.endpoint_input.update(cx, |i, _| i.text = ep.into());
+                        }
+                        this.status = if s["has_token"].as_bool().unwrap_or(false) {
+                            format!(
+                                "Token configuré (…{})",
+                                s["token_tail"].as_str().unwrap_or("")
+                            )
+                        } else {
+                            "Aucun token — configurez IFU + token ci-dessous".into()
+                        };
                     }
-                    this.status = if s["has_token"].as_bool().unwrap_or(false) {
-                        format!("Token configuré (…{})", s["token_tail"].as_str().unwrap_or(""))
-                    } else {
-                        "Aucun token — configurez IFU + token ci-dessous".into()
-                    };
-                }
-                if let Ok(t) = tests {
-                    this.tests = t["tests"]
-                        .as_array()
-                        .map(|a| {
-                            a.iter()
-                                .map(|r| {
-                                    (
-                                        r["test_number"].as_i64().unwrap_or_default(),
-                                        r["invoice_type"].as_str().unwrap_or_default().to_string(),
-                                        r["status"].as_str().unwrap_or_default().to_string(),
-                                        r["code_mecef_dgi"]
-                                            .as_str()
-                                            .unwrap_or("—")
-                                            .to_string(),
-                                    )
-                                })
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                }
-                cx.notify();
-            })
-            .ok();
-        })
+                    if let Ok(t) = tests {
+                        this.tests = t["tests"]
+                            .as_array()
+                            .map(|a| {
+                                a.iter()
+                                    .map(|r| {
+                                        (
+                                            r["test_number"].as_i64().unwrap_or_default(),
+                                            r["invoice_type"]
+                                                .as_str()
+                                                .unwrap_or_default()
+                                                .to_string(),
+                                            r["status"].as_str().unwrap_or_default().to_string(),
+                                            r["code_mecef_dgi"].as_str().unwrap_or("—").to_string(),
+                                        )
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                    }
+                    cx.notify();
+                })
+                .ok();
+            },
+        )
         .detach();
     }
 
@@ -123,17 +129,19 @@ impl FiscalView {
         });
         self.status = "Enregistrement…".into();
         cx.notify();
-        cx.spawn(async move |this: WeakEntity<FiscalView>, cx: &mut AsyncApp| {
-            let r = api.put("/fiscal/settings", body).await;
-            this.update(cx, |this, cx| {
-                this.status = match r {
-                    Ok(_) => "Paramètres enregistrés".into(),
-                    Err(e) => format!("Erreur : {e}"),
-                };
-                cx.notify();
-            })
-            .ok();
-        })
+        cx.spawn(
+            async move |this: WeakEntity<FiscalView>, cx: &mut AsyncApp| {
+                let r = api.put("/fiscal/settings", body).await;
+                this.update(cx, |this, cx| {
+                    this.status = match r {
+                        Ok(_) => "Paramètres enregistrés".into(),
+                        Err(e) => format!("Erreur : {e}"),
+                    };
+                    cx.notify();
+                })
+                .ok();
+            },
+        )
         .detach();
     }
 
@@ -141,22 +149,24 @@ impl FiscalView {
         let api = self.client.clone();
         self.emcf_status = "Test en cours…".into();
         cx.notify();
-        cx.spawn(async move |this: WeakEntity<FiscalView>, cx: &mut AsyncApp| {
-            let r = api.get("/fiscal/status").await;
-            this.update(cx, |this, cx| {
-                this.emcf_status = match r {
-                    Ok(v) => format!(
-                        "e-MCeF OK — IFU {} · NIM {} · token valide jusqu'au {}",
-                        v["ifu"].as_str().unwrap_or("?"),
-                        v["nim"].as_str().unwrap_or("?"),
-                        v["tokenValid"].as_str().unwrap_or("?"),
-                    ),
-                    Err(e) => format!("Échec : {e}"),
-                };
-                cx.notify();
-            })
-            .ok();
-        })
+        cx.spawn(
+            async move |this: WeakEntity<FiscalView>, cx: &mut AsyncApp| {
+                let r = api.get("/fiscal/status").await;
+                this.update(cx, |this, cx| {
+                    this.emcf_status = match r {
+                        Ok(v) => format!(
+                            "e-MCeF OK — IFU {} · NIM {} · token valide jusqu'au {}",
+                            v["ifu"].as_str().unwrap_or("?"),
+                            v["nim"].as_str().unwrap_or("?"),
+                            v["tokenValid"].as_str().unwrap_or("?"),
+                        ),
+                        Err(e) => format!("Échec : {e}"),
+                    };
+                    cx.notify();
+                })
+                .ok();
+            },
+        )
         .detach();
     }
 
@@ -164,12 +174,14 @@ impl FiscalView {
         let api = self.client.clone();
         self.status = "Suite de tests lancée (20 factures)…".into();
         cx.notify();
-        cx.spawn(async move |this: WeakEntity<FiscalView>, cx: &mut AsyncApp| {
-            let _ = api.post("/fiscal/test-suite", json!({})).await;
-            // Suite runs in background server-side; give it a moment then refresh.
-            tokio::time::sleep(std::time::Duration::from_secs(15)).await;
-            this.update(cx, |this, cx| this.refresh_all(cx)).ok();
-        })
+        cx.spawn(
+            async move |this: WeakEntity<FiscalView>, cx: &mut AsyncApp| {
+                let _ = api.post("/fiscal/test-suite", json!({})).await;
+                // Suite runs in background server-side; give it a moment then refresh.
+                tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+                this.update(cx, |this, cx| this.refresh_all(cx)).ok();
+            },
+        )
         .detach();
     }
 
@@ -177,29 +189,31 @@ impl FiscalView {
         let api = self.client.clone();
         self.status = "Génération de la déclaration…".into();
         cx.notify();
-        cx.spawn(async move |this: WeakEntity<FiscalView>, cx: &mut AsyncApp| {
-            let r = api.get_raw("/fiscal/declaration").await;
-            this.update(cx, |this, _cx| {
-                this.status = match r {
-                    Ok(html) => {
-                        let path = std::env::temp_dir().join("auto-declaration-sfe.html");
-                        match std::fs::write(&path, html) {
-                            Ok(()) => {
-                                #[cfg(target_os = "windows")]
-                                let _ = std::process::Command::new("cmd")
-                                    .args(["/C", "start", "", &path.to_string_lossy()])
-                                    .spawn();
-                                format!("Déclaration générée : {}", path.display())
+        cx.spawn(
+            async move |this: WeakEntity<FiscalView>, cx: &mut AsyncApp| {
+                let r = api.get_raw("/fiscal/declaration").await;
+                this.update(cx, |this, _cx| {
+                    this.status = match r {
+                        Ok(html) => {
+                            let path = std::env::temp_dir().join("auto-declaration-sfe.html");
+                            match std::fs::write(&path, html) {
+                                Ok(()) => {
+                                    #[cfg(target_os = "windows")]
+                                    let _ = std::process::Command::new("cmd")
+                                        .args(["/C", "start", "", &path.to_string_lossy()])
+                                        .spawn();
+                                    format!("Déclaration générée : {}", path.display())
+                                }
+                                Err(e) => format!("Erreur fichier : {e}"),
                             }
-                            Err(e) => format!("Erreur fichier : {e}"),
                         }
-                    }
-                    Err(e) => format!("Erreur : {e}"),
-                };
-                _cx.notify();
-            })
-            .ok();
-        })
+                        Err(e) => format!("Erreur : {e}"),
+                    };
+                    _cx.notify();
+                })
+                .ok();
+            },
+        )
         .detach();
     }
 }

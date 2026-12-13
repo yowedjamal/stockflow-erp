@@ -6,9 +6,9 @@ use axum::Json;
 use best_domain::{Module, Permission};
 use serde::Deserialize;
 
+use super::shared::to_json;
 use crate::auth::{ApiError, AuthUser};
 use crate::state::AppState;
-use super::shared::to_json;
 
 #[derive(Deserialize)]
 pub struct PeriodQuery {
@@ -35,11 +35,14 @@ pub async fn sales_journal(
          WHERE i.status != 'voided' AND i.date >= ?1 AND i.date <= ?2
          ORDER BY i.date, i.number",
     )
-    .bind(from).bind(to)
+    .bind(from)
+    .bind(to)
     .fetch_all(&state.pool)
     .await
     .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
-    Ok(Json(serde_json::json!({"rows": rows.iter().map(to_json).collect::<Vec<_>>()})))
+    Ok(Json(
+        serde_json::json!({"rows": rows.iter().map(to_json).collect::<Vec<_>>()}),
+    ))
 }
 
 /// Sales per client — ETAT_Totalfactureclient / TotalfactureparClient.
@@ -58,11 +61,14 @@ pub async fn sales_by_client(
          WHERE i.status != 'voided' AND i.date >= ?1 AND i.date <= ?2
          GROUP BY c.id ORDER BY total_ht DESC",
     )
-    .bind(from).bind(to)
+    .bind(from)
+    .bind(to)
     .fetch_all(&state.pool)
     .await
     .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
-    Ok(Json(serde_json::json!({"rows": rows.iter().map(to_json).collect::<Vec<_>>()})))
+    Ok(Json(
+        serde_json::json!({"rows": rows.iter().map(to_json).collect::<Vec<_>>()}),
+    ))
 }
 
 /// Sales per product — ETAT_Totalfacturearticle / VenteparArticle.
@@ -85,7 +91,9 @@ pub async fn sales_by_product(
     .fetch_all(&state.pool)
     .await
     .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
-    Ok(Json(serde_json::json!({"rows": rows.iter().map(to_json).collect::<Vec<_>>()})))
+    Ok(Json(
+        serde_json::json!({"rows": rows.iter().map(to_json).collect::<Vec<_>>()}),
+    ))
 }
 
 /// Stock state — ETAT_Etatstock / Etat_de_stock2.
@@ -107,7 +115,9 @@ pub async fn stock_state(
     .fetch_all(&state.pool)
     .await
     .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
-    Ok(Json(serde_json::json!({"rows": rows.iter().map(to_json).collect::<Vec<_>>()})))
+    Ok(Json(
+        serde_json::json!({"rows": rows.iter().map(to_json).collect::<Vec<_>>()}),
+    ))
 }
 
 /// Stock movement log — JournalDesmouvementsDeStock.
@@ -125,11 +135,14 @@ pub async fn stock_journal(
          WHERE date(m.recorded_at) >= ?1 AND date(m.recorded_at) <= ?2
          ORDER BY m.recorded_at",
     )
-    .bind(from).bind(to)
+    .bind(from)
+    .bind(to)
     .fetch_all(&state.pool)
     .await
     .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
-    Ok(Json(serde_json::json!({"rows": rows.iter().map(to_json).collect::<Vec<_>>()})))
+    Ok(Json(
+        serde_json::json!({"rows": rows.iter().map(to_json).collect::<Vec<_>>()}),
+    ))
 }
 
 /// Outstanding client receivables — ETAT_Soldeclientpartout.
@@ -152,7 +165,9 @@ pub async fn client_balances(
     .fetch_all(&state.pool)
     .await
     .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
-    Ok(Json(serde_json::json!({"rows": rows.iter().map(to_json).collect::<Vec<_>>()})))
+    Ok(Json(
+        serde_json::json!({"rows": rows.iter().map(to_json).collect::<Vec<_>>()}),
+    ))
 }
 
 fn bounds(q: &PeriodQuery) -> (String, String) {

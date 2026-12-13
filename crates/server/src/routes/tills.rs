@@ -9,10 +9,10 @@ use serde::Deserialize;
 use sqlx::{FromRow, Row};
 use uuid::Uuid;
 
+use super::shared::to_json;
 use crate::audit;
 use crate::auth::{ApiError, AuthUser};
 use crate::state::AppState;
-use super::shared::to_json;
 
 #[derive(FromRow, serde::Serialize)]
 pub struct TillRow {
@@ -45,7 +45,9 @@ pub async fn current(
     .fetch_optional(&state.pool)
     .await
     .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
-    Ok(Json(row.as_ref().map(to_json).unwrap_or(serde_json::Value::Null)))
+    Ok(Json(
+        row.as_ref().map(to_json).unwrap_or(serde_json::Value::Null),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -61,13 +63,12 @@ pub async fn open(
     Json(input): Json<OpenInput>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     auth.require(Module::Pos, Permission::Validate)?;
-    let existing: Option<String> = sqlx::query_scalar(
-        "SELECT id FROM till_sessions WHERE till_id = ?1 AND closed_at IS NULL",
-    )
-    .bind(input.till_id.to_string())
-    .fetch_optional(&state.pool)
-    .await
-    .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
+    let existing: Option<String> =
+        sqlx::query_scalar("SELECT id FROM till_sessions WHERE till_id = ?1 AND closed_at IS NULL")
+            .bind(input.till_id.to_string())
+            .fetch_optional(&state.pool)
+            .await
+            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
     if existing.is_some() {
         return Err(ApiError(StatusCode::CONFLICT, "till already open"));
     }
@@ -83,8 +84,15 @@ pub async fn open(
     .execute(&state.pool)
     .await
     .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
-    audit::record(&state.pool, Some(auth.user.id), AuditAction::Create,
-        "till_session", Some(id), serde_json::json!({"float": input.opening_float.to_string()})).await;
+    audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        AuditAction::Create,
+        "till_session",
+        Some(id),
+        serde_json::json!({"float": input.opening_float.to_string()}),
+    )
+    .await;
     Ok(Json(serde_json::json!({"id": id})))
 }
 
@@ -123,7 +131,10 @@ pub async fn close(
     .fetch_one(&state.pool)
     .await
     .map_err(|_| bad())?;
-    let float: Decimal = sess.get::<&str, _>("opening_float").parse().unwrap_or_default();
+    let float: Decimal = sess
+        .get::<&str, _>("opening_float")
+        .parse()
+        .unwrap_or_default();
     let cash_amt: Decimal = cash.and_then(|s| s.parse().ok()).unwrap_or_default();
     let expected = float + cash_amt;
     let gap = input.counted - expected;
@@ -139,12 +150,19 @@ pub async fn close(
     .await
     .map_err(|_| bad())?;
 
-    audit::record(&state.pool, Some(auth.user.id), AuditAction::Update,
-        "till_session", Some(id), serde_json::json!({
+    audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        AuditAction::Update,
+        "till_session",
+        Some(id),
+        serde_json::json!({
             "expected": expected.to_string(),
             "counted": input.counted.to_string(),
             "gap": gap.to_string(),
-        })).await;
+        }),
+    )
+    .await;
 
     Ok(Json(serde_json::json!({
         "expected": expected.to_string(),

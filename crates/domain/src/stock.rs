@@ -19,8 +19,8 @@ pub struct StockMovement {
     pub id: Uuid,
     pub product_id: Uuid,
     pub kind: MovementKind,
-    pub reason_id: Option<Uuid>, // was MotifSortieStock
-    pub quantity: Decimal,       // signed: +in / -out
+    pub reason_id: Option<Uuid>,             // was MotifSortieStock
+    pub quantity: Decimal,                   // signed: +in / -out
     pub document_type: Option<DocumentKind>, // source document, e.g. invoice
     pub document_id: Option<Uuid>,
     pub operation_no: Option<String>, // was NUmOperation
@@ -32,9 +32,9 @@ pub struct StockMovement {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MovementKind {
-    Receipt,      // EntreeStock
-    Issue,        // SortieStock
-    Adjustment,   // inventaire correction
+    Receipt,    // EntreeStock
+    Issue,      // SortieStock
+    Adjustment, // inventaire correction
     Return,
     Transfer,
 }
@@ -106,7 +106,7 @@ pub enum DocStatusLike {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InventorySession {
     pub id: Uuid,
-    pub started_at: NaiveDate, // was DebutInventaire
+    pub started_at: NaiveDate,       // was DebutInventaire
     pub ended_at: Option<NaiveDate>, // was FinInventaire
     pub state: InventoryState,
     pub lines: Vec<InventoryLine>,

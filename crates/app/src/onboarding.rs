@@ -4,9 +4,8 @@
 
 use gpui::{
     div, px, rgb, white, AppContext, AsyncApp, Context, Element, Entity, EventEmitter,
-    InteractiveElement,
-    IntoElement, MouseButton, ParentElement, Render, StatefulInteractiveElement, Styled,
-    WeakEntity, Window,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
+    StatefulInteractiveElement, Styled, WeakEntity, Window,
 };
 use serde_json::json;
 
@@ -67,33 +66,35 @@ impl OnboardingView {
         };
         // Pre-fill from existing company row if any.
         let api = view.client.clone();
-        cx.spawn(async move |this: WeakEntity<OnboardingView>, cx: &mut AsyncApp| {
-            let r = api.get("/company").await;
-            this.update(cx, |this, cx| {
-                if let Ok(v) = r {
-                    if !v.is_null() {
-                        let mut set = |e: &Entity<TextInput>, k: &str| {
-                            if let Some(s) = v[k].as_str() {
-                                e.update(cx, |i, _| i.text = s.to_string());
-                            }
-                        };
-                        set(&this.f_name, "name");
-                        set(&this.f_ifu, "ifu");
-                        set(&this.f_rccm, "rccm");
-                        set(&this.f_regime, "tax_regime");
-                        set(&this.f_city, "city");
-                        set(&this.f_dept, "department");
-                        set(&this.f_arr, "arrondissement");
-                        set(&this.f_qip, "qip");
-                        set(&this.f_phone, "phone");
-                        set(&this.f_email, "email");
-                        set(&this.f_addr, "address");
+        cx.spawn(
+            async move |this: WeakEntity<OnboardingView>, cx: &mut AsyncApp| {
+                let r = api.get("/company").await;
+                this.update(cx, |this, cx| {
+                    if let Ok(v) = r {
+                        if !v.is_null() {
+                            let mut set = |e: &Entity<TextInput>, k: &str| {
+                                if let Some(s) = v[k].as_str() {
+                                    e.update(cx, |i, _| i.text = s.to_string());
+                                }
+                            };
+                            set(&this.f_name, "name");
+                            set(&this.f_ifu, "ifu");
+                            set(&this.f_rccm, "rccm");
+                            set(&this.f_regime, "tax_regime");
+                            set(&this.f_city, "city");
+                            set(&this.f_dept, "department");
+                            set(&this.f_arr, "arrondissement");
+                            set(&this.f_qip, "qip");
+                            set(&this.f_phone, "phone");
+                            set(&this.f_email, "email");
+                            set(&this.f_addr, "address");
+                        }
                     }
-                }
-                cx.notify();
-            })
-            .ok();
-        })
+                    cx.notify();
+                })
+                .ok();
+            },
+        )
         .detach();
         view
     }
@@ -115,20 +116,22 @@ impl OnboardingView {
         });
         self.status = "Enregistrement…".into();
         cx.notify();
-        cx.spawn(async move |this: WeakEntity<OnboardingView>, cx: &mut AsyncApp| {
-            let r = api.put("/company", body).await;
-            this.update(cx, |this, cx| {
-                match r {
-                    Ok(_) => {
-                        this.step = 1;
-                        this.status = "Fiche enregistrée — passez à l'import".into();
+        cx.spawn(
+            async move |this: WeakEntity<OnboardingView>, cx: &mut AsyncApp| {
+                let r = api.put("/company", body).await;
+                this.update(cx, |this, cx| {
+                    match r {
+                        Ok(_) => {
+                            this.step = 1;
+                            this.status = "Fiche enregistrée — passez à l'import".into();
+                        }
+                        Err(e) => this.status = format!("Erreur : {e}"),
                     }
-                    Err(e) => this.status = format!("Erreur : {e}"),
-                }
-                cx.notify();
-            })
-            .ok();
-        })
+                    cx.notify();
+                })
+                .ok();
+            },
+        )
         .detach();
     }
 
@@ -149,7 +152,11 @@ impl Render for OnboardingView {
                     .px_3()
                     .py_1()
                     .rounded_md()
-                    .bg(if i == self.step { rgb(0x2f81f7) } else { rgb(0x30363d) })
+                    .bg(if i == self.step {
+                        rgb(0x2f81f7)
+                    } else {
+                        rgb(0x30363d)
+                    })
                     .text_sm()
                     .child(*s),
             );
@@ -157,10 +164,23 @@ impl Render for OnboardingView {
 
         let content = match self.step {
             0 => {
-                let mut f = div().flex().flex_col().gap_2().id("ob-co").overflow_y_scroll();
+                let mut f = div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .id("ob-co")
+                    .overflow_y_scroll();
                 for input in [
-                    &self.f_name, &self.f_ifu, &self.f_rccm, &self.f_regime, &self.f_city,
-                    &self.f_dept, &self.f_arr, &self.f_qip, &self.f_phone, &self.f_email,
+                    &self.f_name,
+                    &self.f_ifu,
+                    &self.f_rccm,
+                    &self.f_regime,
+                    &self.f_city,
+                    &self.f_dept,
+                    &self.f_arr,
+                    &self.f_qip,
+                    &self.f_phone,
+                    &self.f_email,
                     &self.f_addr,
                 ] {
                     f = f.child(div().w(px(360.)).child(input.clone()));
@@ -176,16 +196,18 @@ impl Render for OnboardingView {
                         .cursor_pointer()
                         .w(px(200.))
                         .child("Enregistrer et continuer")
-                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _e, _w, cx| {
-                            this.save_company(cx);
-                        })),
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _e, _w, cx| {
+                                this.save_company(cx);
+                            }),
+                        ),
                 )
                 .into_any()
             }
             1 => {
                 if self.import_view.is_none() {
-                    self.import_view =
-                        Some(cx.new(|cx| ImportView::new(self.client.clone(), cx)));
+                    self.import_view = Some(cx.new(|cx| ImportView::new(self.client.clone(), cx)));
                 }
                 div()
                     .flex()
@@ -204,17 +226,19 @@ impl Render for OnboardingView {
                             .cursor_pointer()
                             .w(px(220.))
                             .child("Continuer sans import / Terminé")
-                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _e, _w, cx| {
-                                this.step = 2;
-                                cx.notify();
-                            })),
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _e, _w, cx| {
+                                    this.step = 2;
+                                    cx.notify();
+                                }),
+                            ),
                     )
                     .into_any()
             }
             _ => {
                 if self.fiscal_view.is_none() {
-                    self.fiscal_view =
-                        Some(cx.new(|cx| FiscalView::new(self.client.clone(), cx)));
+                    self.fiscal_view = Some(cx.new(|cx| FiscalView::new(self.client.clone(), cx)));
                 }
                 div()
                     .flex()
@@ -234,9 +258,12 @@ impl Render for OnboardingView {
                             .cursor_pointer()
                             .w(px(240.))
                             .child("Terminer l'installation")
-                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _e, _w, cx| {
-                                this.finish(cx);
-                            })),
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _e, _w, cx| {
+                                    this.finish(cx);
+                                }),
+                            ),
                     )
                     .into_any()
             }
@@ -253,6 +280,11 @@ impl Render for OnboardingView {
             .child(div().text_2xl().child("Installation de best-erp"))
             .child(steps)
             .child(div().flex_1().overflow_hidden().child(content))
-            .child(div().text_sm().text_color(rgb(0x8b949e)).child(self.status.clone()))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(0x8b949e))
+                    .child(self.status.clone()),
+            )
     }
 }

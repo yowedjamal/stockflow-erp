@@ -34,7 +34,11 @@ impl SourceAdapter for CsvDir {
                 .and_then(|s| s.to_str())
                 .unwrap_or_default()
                 .to_string();
-            let kind = self.map.get(&stem.to_lowercase()).copied().unwrap_or(EntityKind::Other);
+            let kind = self
+                .map
+                .get(&stem.to_lowercase())
+                .copied()
+                .unwrap_or(EntityKind::Other);
             if let Some(h) = entity_hint {
                 if h != kind {
                     continue;
@@ -73,7 +77,11 @@ impl SourceAdapter for CsvDir {
                         .or_else(|| fields.get("reference"))
                         .and_then(|v| v.as_str())
                         .map(str::to_string);
-                    out.push(Ok(Record { kind, source_key, fields }));
+                    out.push(Ok(Record {
+                        kind,
+                        source_key,
+                        fields,
+                    }));
                 }
                 Ok::<_, MigrateError>(out)
             })()

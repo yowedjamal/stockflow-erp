@@ -53,7 +53,10 @@ pub async fn create(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     auth.require(Module::Admin, Permission::Create)?;
     if input.password.len() < 8 {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "password must be ≥ 8 chars"));
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "password must be ≥ 8 chars",
+        ));
     }
     let id = Uuid::new_v4();
     sqlx::query(
@@ -68,7 +71,14 @@ pub async fn create(
     .execute(&state.pool)
     .await
     .map_err(|_| ApiError(StatusCode::CONFLICT, "login already exists"))?;
-    audit::record(&state.pool, Some(auth.user.id), AuditAction::Create, "user", Some(id),
-        serde_json::json!({"login": input.login})).await;
+    audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        AuditAction::Create,
+        "user",
+        Some(id),
+        serde_json::json!({"login": input.login}),
+    )
+    .await;
     Ok(Json(serde_json::json!({"id": id})))
 }

@@ -9,10 +9,10 @@ use serde::Deserialize;
 use sqlx::{FromRow, Row};
 use uuid::Uuid;
 
+use super::shared::{next_number, to_json};
 use crate::audit;
 use crate::auth::{ApiError, AuthUser};
 use crate::state::AppState;
-use super::shared::{next_number, to_json};
 
 #[derive(FromRow, serde::Serialize)]
 pub struct QuoteRow {
@@ -90,7 +90,10 @@ pub async fn create(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     auth.require(Module::Sales, Permission::Create)?;
     if input.lines.is_empty() {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "quote needs at least one line"));
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "quote needs at least one line",
+        ));
     }
     let bad = || ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error");
     let mut tx = state.pool.begin().await.map_err(|_| bad())?;
@@ -141,9 +144,18 @@ pub async fn create(
         .map_err(|_| bad())?;
     }
     tx.commit().await.map_err(|_| bad())?;
-    audit::record(&state.pool, Some(auth.user.id), AuditAction::Create, "quote", Some(id),
-        serde_json::json!({"number": number})).await;
-    Ok(Json(serde_json::json!({"id": id, "number": number, "total_ttc": total.to_string()})))
+    audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        AuditAction::Create,
+        "quote",
+        Some(id),
+        serde_json::json!({"number": number}),
+    )
+    .await;
+    Ok(Json(
+        serde_json::json!({"id": id, "number": number, "total_ttc": total.to_string()}),
+    ))
 }
 
 /// Convert a quote into an order — the legacy flow Devis → Commandes/LigneCde.
@@ -220,7 +232,14 @@ pub async fn to_order(
         .map_err(|_| bad())?;
 
     tx.commit().await.map_err(|_| bad())?;
-    audit::record(&state.pool, Some(auth.user.id), AuditAction::Create, "order",
-        Some(order_id), serde_json::json!({"number": number, "from_quote": id})).await;
+    audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        AuditAction::Create,
+        "order",
+        Some(order_id),
+        serde_json::json!({"number": number, "from_quote": id}),
+    )
+    .await;
     Ok(Json(serde_json::json!({"id": order_id, "number": number})))
 }

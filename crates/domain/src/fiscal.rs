@@ -31,8 +31,8 @@ pub const AIB_RATE: i64 = 1;
 pub struct LineTax {
     pub tax_group: TaxGroup,
     pub quantity: Decimal,
-    pub unit_price: Decimal,    // HT
-    pub discount: Decimal,      // line discount amount
+    pub unit_price: Decimal, // HT
+    pub discount: Decimal,   // line discount amount
     pub net_ht: Decimal,
     pub vat: Decimal,
     pub total_ttc: Decimal,
@@ -141,8 +141,8 @@ pub enum CertificationStatus {
 /// MECeF activation parameters — modern `ParametreMCF`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FiscalSettings {
-    pub enabled: bool,          // was Acti
-    pub auto_normalize: bool,   // was NormaliseAuto
+    pub enabled: bool,                         // was Acti
+    pub auto_normalize: bool,                  // was NormaliseAuto
     pub first_date: Option<chrono::NaiveDate>, // was FirstDate
     pub endpoint_url: Option<String>,
 }

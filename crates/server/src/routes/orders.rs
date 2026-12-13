@@ -3,16 +3,18 @@ use std::sync::Arc;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use best_domain::{compute_invoice_totals, compute_line_tax, AuditAction, Module, Permission, TaxGroup};
+use best_domain::{
+    compute_invoice_totals, compute_line_tax, AuditAction, Module, Permission, TaxGroup,
+};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use sqlx::{FromRow, Row};
 use uuid::Uuid;
 
+use super::shared::{next_number, to_json};
 use crate::audit;
 use crate::auth::{ApiError, AuthUser};
 use crate::state::AppState;
-use super::shared::{next_number, to_json};
 
 #[derive(FromRow, serde::Serialize)]
 pub struct OrderRow {
@@ -119,7 +121,8 @@ pub async fn to_invoice(
     let seq = next_number(&mut tx, "invoice", &prefix, &today[..4]).await?;
     let number = format!("{}{:08}", prefix, seq);
 
-    let parse_g = |s: &str| serde_json::from_str::<TaxGroup>(&format!("\"{s}\"")).unwrap_or(TaxGroup::B);
+    let parse_g =
+        |s: &str| serde_json::from_str::<TaxGroup>(&format!("\"{s}\"")).unwrap_or(TaxGroup::B);
     let line_taxes: Vec<_> = lines
         .iter()
         .map(|l| {
@@ -206,9 +209,18 @@ pub async fn to_invoice(
         .map_err(|_| bad())?;
     tx.commit().await.map_err(|_| bad())?;
 
-    audit::record(&state.pool, Some(auth.user.id), AuditAction::Create, "invoice",
-        Some(inv_id), serde_json::json!({"number": number, "from_order": id})).await;
-    Ok(Json(serde_json::json!({"id": inv_id, "number": number, "totals": totals})))
+    audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        AuditAction::Create,
+        "invoice",
+        Some(inv_id),
+        serde_json::json!({"number": number, "from_order": id}),
+    )
+    .await;
+    Ok(Json(
+        serde_json::json!({"id": inv_id, "number": number, "totals": totals}),
+    ))
 }
 
 /// Order → delivery note (bon de livraison). Copies lines without prices.
@@ -278,7 +290,14 @@ pub async fn to_delivery(
         .map_err(|_| bad())?;
     tx.commit().await.map_err(|_| bad())?;
 
-    audit::record(&state.pool, Some(auth.user.id), AuditAction::Create,
-        "delivery_note", Some(dn_id), serde_json::json!({"number": number})).await;
+    audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        AuditAction::Create,
+        "delivery_note",
+        Some(dn_id),
+        serde_json::json!({"number": number}),
+    )
+    .await;
     Ok(Json(serde_json::json!({"id": dn_id, "number": number})))
 }

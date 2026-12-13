@@ -31,9 +31,9 @@ pub async fn list(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<ClientRow>>, ApiError> {
     auth.require(Module::Tiers, Permission::Read)?;
-    let rows = sqlx::query_as::<_, ClientRow>(
-        &format!("SELECT {COLS} FROM clients WHERE is_active = 1 ORDER BY name"),
-    )
+    let rows = sqlx::query_as::<_, ClientRow>(&format!(
+        "SELECT {COLS} FROM clients WHERE is_active = 1 ORDER BY name"
+    ))
     .fetch_all(&state.pool)
     .await
     .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
@@ -46,14 +46,12 @@ pub async fn get(
     Path(id): Path<Uuid>,
 ) -> Result<Json<ClientRow>, ApiError> {
     auth.require(Module::Tiers, Permission::Read)?;
-    let row = sqlx::query_as::<_, ClientRow>(
-        &format!("SELECT {COLS} FROM clients WHERE id = ?1"),
-    )
-    .bind(id.to_string())
-    .fetch_optional(&state.pool)
-    .await
-    .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?
-    .ok_or(ApiError(StatusCode::NOT_FOUND, "client not found"))?;
+    let row = sqlx::query_as::<_, ClientRow>(&format!("SELECT {COLS} FROM clients WHERE id = ?1"))
+        .bind(id.to_string())
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?
+        .ok_or(ApiError(StatusCode::NOT_FOUND, "client not found"))?;
     Ok(Json(row))
 }
 
@@ -92,8 +90,15 @@ pub async fn create(
     .execute(&state.pool)
     .await
     .map_err(|_| ApiError(StatusCode::CONFLICT, "client number already exists"))?;
-    audit::record(&state.pool, Some(auth.user.id), AuditAction::Create, "client", Some(id),
-        serde_json::json!({"number": input.number})).await;
+    audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        AuditAction::Create,
+        "client",
+        Some(id),
+        serde_json::json!({"number": input.number}),
+    )
+    .await;
     Ok(Json(serde_json::json!({"id": id})))
 }
 
@@ -125,7 +130,14 @@ pub async fn update(
     if n == 0 {
         return Err(ApiError(StatusCode::NOT_FOUND, "client not found"));
     }
-    audit::record(&state.pool, Some(auth.user.id), AuditAction::Update, "client", Some(id),
-        serde_json::json!({})).await;
+    audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        AuditAction::Update,
+        "client",
+        Some(id),
+        serde_json::json!({}),
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }

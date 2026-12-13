@@ -26,7 +26,9 @@ impl LoginView {
         let password_input = cx.new(|cx| TextInput::new("Mot de passe", cx).masked(true));
         let subs = vec![
             cx.subscribe(&login_input, |this, _e, _s: &Submit, cx| this.do_login(cx)),
-            cx.subscribe(&password_input, |this, _e, _s: &Submit, cx| this.do_login(cx)),
+            cx.subscribe(&password_input, |this, _e, _s: &Submit, cx| {
+                this.do_login(cx)
+            }),
         ];
         LoginView {
             login_input,
@@ -46,21 +48,23 @@ impl LoginView {
         cx.notify();
         let login = self.login_input.read(cx).text.clone();
         let password = self.password_input.read(cx).text.clone();
-        cx.spawn(async move |this: WeakEntity<LoginView>, cx: &mut AsyncApp| {
-            let result = api::login(login, password).await;
-            this.update(cx, |this, cx| {
-                this.busy = false;
-                match result {
-                    Ok(session) => {
-                        this.status = "Connecté".into();
-                        cx.emit(LoggedIn { session });
+        cx.spawn(
+            async move |this: WeakEntity<LoginView>, cx: &mut AsyncApp| {
+                let result = api::login(login, password).await;
+                this.update(cx, |this, cx| {
+                    this.busy = false;
+                    match result {
+                        Ok(session) => {
+                            this.status = "Connecté".into();
+                            cx.emit(LoggedIn { session });
+                        }
+                        Err(e) => this.status = format!("Erreur : {e}"),
                     }
-                    Err(e) => this.status = format!("Erreur : {e}"),
-                }
-                cx.notify();
-            })
-            .ok();
-        })
+                    cx.notify();
+                })
+                .ok();
+            },
+        )
         .detach();
     }
 }
@@ -99,12 +103,24 @@ impl Render for LoginView {
                             .bg(rgb(0x2f81f7))
                             .text_color(gpui::white())
                             .cursor_pointer()
-                            .child(if self.busy { "Connexion…" } else { "Se connecter" })
-                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _e, _w, cx| {
-                                this.do_login(cx);
-                            })),
+                            .child(if self.busy {
+                                "Connexion…"
+                            } else {
+                                "Se connecter"
+                            })
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _e, _w, cx| {
+                                    this.do_login(cx);
+                                }),
+                            ),
                     )
-                    .child(div().text_sm().text_color(rgb(0x8b949e)).child(self.status.clone())),
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(0x8b949e))
+                            .child(self.status.clone()),
+                    ),
             )
     }
 }

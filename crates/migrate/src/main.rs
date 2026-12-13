@@ -34,13 +34,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
-    let hint = entity.and_then(|e| {
-        serde_json::from_str::<EntityKind>(&format!("\"{e}\"")).ok()
-    });
+    let hint = entity.and_then(|e| serde_json::from_str::<EntityKind>(&format!("\"{e}\"")).ok());
 
     if !apply {
         let mut sink = DryRunSink { require_key: false };
-        let mut pipe = Pipeline { source: &*adapter, sink: &mut sink };
+        let mut pipe = Pipeline {
+            source: &*adapter,
+            sink: &mut sink,
+        };
         let outcome = pipe.run(hint)?;
         println!("{}", serde_json::to_string_pretty(&outcome)?);
         println!("(dry run — pass --apply to write via server API sink)");

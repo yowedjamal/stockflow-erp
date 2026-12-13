@@ -65,7 +65,7 @@ pub async fn movements(
 #[derive(Deserialize)]
 pub struct MovementInput {
     product_id: Uuid,
-    kind: String, // receipt | issue | adjustment | return | transfer
+    kind: String,      // receipt | issue | adjustment | return | transfer
     quantity: Decimal, // signed
     reason_id: Option<Uuid>,
 }
@@ -108,7 +108,14 @@ pub async fn post_movement(
     .await
     .map_err(|_| bad())?;
     tx.commit().await.map_err(|_| bad())?;
-    audit::record(&state.pool, Some(auth.user.id), AuditAction::Create, "stock_movement",
-        Some(id), serde_json::json!({"kind": input.kind, "qty": input.quantity.to_string()})).await;
+    audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        AuditAction::Create,
+        "stock_movement",
+        Some(id),
+        serde_json::json!({"kind": input.kind, "qty": input.quantity.to_string()}),
+    )
+    .await;
     Ok(Json(serde_json::json!({"id": id})))
 }

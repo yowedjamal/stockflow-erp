@@ -79,66 +79,72 @@ impl InvoiceEditor {
         };
         view.add_line(cx);
         let api = view.client_api.clone();
-        cx.spawn(async move |this: WeakEntity<InvoiceEditor>, cx: &mut AsyncApp| {
-            let clients = api.get("/clients").await;
-            let products = api.get("/products").await;
-            this.update(cx, |this, cx| {
-                if let Ok(v) = clients {
-                    this.clients = v
-                        .as_array()
-                        .cloned()
-                        .unwrap_or_default()
-                        .iter()
-                        .filter_map(|c| {
-                            Some(ClientPick {
-                                id: c.get("id")?.as_str()?.to_string(),
-                                label: c.get("name")?.as_str()?.to_string(),
+        cx.spawn(
+            async move |this: WeakEntity<InvoiceEditor>, cx: &mut AsyncApp| {
+                let clients = api.get("/clients").await;
+                let products = api.get("/products").await;
+                this.update(cx, |this, cx| {
+                    if let Ok(v) = clients {
+                        this.clients = v
+                            .as_array()
+                            .cloned()
+                            .unwrap_or_default()
+                            .iter()
+                            .filter_map(|c| {
+                                Some(ClientPick {
+                                    id: c.get("id")?.as_str()?.to_string(),
+                                    label: c.get("name")?.as_str()?.to_string(),
+                                })
                             })
-                        })
-                        .collect();
-                }
-                if let Ok(v) = products {
-                    this.products = v
-                        .as_array()
-                        .cloned()
-                        .unwrap_or_default()
-                        .iter()
-                        .filter_map(|p| {
-                            Some(ProductPick {
-                                id: p.get("id")?.as_str()?.to_string(),
-                                label: format!(
-                                    "{} — {}",
-                                    p.get("reference")?.as_str()?,
-                                    p.get("name")?.as_str()?
-                                ),
-                                price: p
-                                    .get("sale_price")
-                                    .and_then(|s| s.as_str())
-                                    .unwrap_or("0")
-                                    .parse()
-                                    .unwrap_or_default(),
-                                tax_group: parse_tax(
-                                    p.get("tax_group").and_then(|s| s.as_str()).unwrap_or("B"),
-                                ),
+                            .collect();
+                    }
+                    if let Ok(v) = products {
+                        this.products = v
+                            .as_array()
+                            .cloned()
+                            .unwrap_or_default()
+                            .iter()
+                            .filter_map(|p| {
+                                Some(ProductPick {
+                                    id: p.get("id")?.as_str()?.to_string(),
+                                    label: format!(
+                                        "{} — {}",
+                                        p.get("reference")?.as_str()?,
+                                        p.get("name")?.as_str()?
+                                    ),
+                                    price: p
+                                        .get("sale_price")
+                                        .and_then(|s| s.as_str())
+                                        .unwrap_or("0")
+                                        .parse()
+                                        .unwrap_or_default(),
+                                    tax_group: parse_tax(
+                                        p.get("tax_group").and_then(|s| s.as_str()).unwrap_or("B"),
+                                    ),
+                                })
                             })
-                        })
-                        .collect();
-                }
-                this.status = format!(
-                    "{} clients · {} produits",
-                    this.clients.len(),
-                    this.products.len()
-                );
-                cx.notify();
-            })
-            .ok();
-        })
+                            .collect();
+                    }
+                    this.status = format!(
+                        "{} clients · {} produits",
+                        this.clients.len(),
+                        this.products.len()
+                    );
+                    cx.notify();
+                })
+                .ok();
+            },
+        )
         .detach();
         view
     }
 
     fn add_line(&mut self, cx: &mut Context<Self>) {
-        let product = if !self.products.is_empty() { Some(0) } else { None };
+        let product = if !self.products.is_empty() {
+            Some(0)
+        } else {
+            None
+        };
         let (label, price, tax) = product
             .and_then(|i| self.products.get(i))
             .map(|p| (p.label.clone(), p.price.to_string(), p.tax_group))
@@ -173,7 +179,8 @@ impl InvoiceEditor {
         row.product = Some(next);
         let p = &self.products[next];
         row.label_input.update(cx, |i, _| i.text = p.label.clone());
-        row.price_input.update(cx, |i, _| i.text = p.price.to_string());
+        row.price_input
+            .update(cx, |i, _| i.text = p.price.to_string());
         row.tax_group = p.tax_group;
         cx.notify();
     }
@@ -230,39 +237,53 @@ impl InvoiceEditor {
         let aib = self.aib_applies;
         let kind = self.kind;
         let date = chrono::Utc::now().format("%Y-%m-%d").to_string();
-        cx.spawn(async move |this: WeakEntity<InvoiceEditor>, cx: &mut AsyncApp| {
-            let (path, body, doc) = match kind {
-                EditorKind::Invoice => ("/invoices", json!({
-                    "type_prefix": "FA",
-                    "client_id": client_id,
-                    "agent_id": null,
-                    "date": date,
-                    "is_credit_note": false,
-                    "credit_note_of": null,
-                    "aib_applies": aib,
-                    "lines": lines,
-                }), "Facture"),
-                EditorKind::Quote => ("/quotes", json!({
-                    "client_id": client_id,
-                    "date": date,
-                    "lines": lines,
-                }), "Devis"),
-            };
-            let result = api.post(path, body).await;
-            this.update(cx, |this, cx| {
-                this.busy = false;
-                match result {
-                    Ok(v) => {
-                        let num = v.get("number").and_then(|s| s.as_str()).unwrap_or("").to_string();
-                        this.status = format!("{doc} {num} créé(e)");
-                        cx.emit(EditorDone { saved: true });
+        cx.spawn(
+            async move |this: WeakEntity<InvoiceEditor>, cx: &mut AsyncApp| {
+                let (path, body, doc) = match kind {
+                    EditorKind::Invoice => (
+                        "/invoices",
+                        json!({
+                            "type_prefix": "FA",
+                            "client_id": client_id,
+                            "agent_id": null,
+                            "date": date,
+                            "is_credit_note": false,
+                            "credit_note_of": null,
+                            "aib_applies": aib,
+                            "lines": lines,
+                        }),
+                        "Facture",
+                    ),
+                    EditorKind::Quote => (
+                        "/quotes",
+                        json!({
+                            "client_id": client_id,
+                            "date": date,
+                            "lines": lines,
+                        }),
+                        "Devis",
+                    ),
+                };
+                let result = api.post(path, body).await;
+                this.update(cx, |this, cx| {
+                    this.busy = false;
+                    match result {
+                        Ok(v) => {
+                            let num = v
+                                .get("number")
+                                .and_then(|s| s.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            this.status = format!("{doc} {num} créé(e)");
+                            cx.emit(EditorDone { saved: true });
+                        }
+                        Err(e) => this.status = format!("Erreur : {e}"),
                     }
-                    Err(e) => this.status = format!("Erreur : {e}"),
-                }
-                cx.notify();
-            })
-            .ok();
-        })
+                    cx.notify();
+                })
+                .ok();
+            },
+        )
         .detach();
     }
 
@@ -281,9 +302,12 @@ impl InvoiceEditor {
             .bg(rgb(0x30363d))
             .cursor_pointer()
             .child(label)
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _e, _w, cx| {
-                this.cycle_product(line, dir, cx);
-            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _e, _w, cx| {
+                    this.cycle_product(line, dir, cx);
+                }),
+            )
     }
 }
 
@@ -335,12 +359,15 @@ impl Render for InvoiceEditor {
                     .bg(rgb(0x5c1f1f))
                     .cursor_pointer()
                     .child("✕")
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _e, _w, cx| {
-                        if i < this.lines.len() {
-                            this.lines.remove(i);
-                            cx.notify();
-                        }
-                    })),
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _e, _w, cx| {
+                            if i < this.lines.len() {
+                                this.lines.remove(i);
+                                cx.notify();
+                            }
+                        }),
+                    ),
             );
             lines_col = lines_col.child(line);
         }
@@ -370,13 +397,17 @@ impl Render for InvoiceEditor {
                             .bg(rgb(0x30363d))
                             .cursor_pointer()
                             .child("◀")
-                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _e, _w, cx| {
-                                if !this.clients.is_empty() {
-                                    this.client_idx =
-                                        (this.client_idx + this.clients.len() - 1) % this.clients.len();
-                                    cx.notify();
-                                }
-                            })),
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _e, _w, cx| {
+                                    if !this.clients.is_empty() {
+                                        this.client_idx = (this.client_idx + this.clients.len()
+                                            - 1)
+                                            % this.clients.len();
+                                        cx.notify();
+                                    }
+                                }),
+                            ),
                     )
                     .child(div().w(px(260.)).child(client_label))
                     .child(
@@ -388,12 +419,16 @@ impl Render for InvoiceEditor {
                             .bg(rgb(0x30363d))
                             .cursor_pointer()
                             .child("▶")
-                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _e, _w, cx| {
-                                if !this.clients.is_empty() {
-                                    this.client_idx = (this.client_idx + 1) % this.clients.len();
-                                    cx.notify();
-                                }
-                            })),
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _e, _w, cx| {
+                                    if !this.clients.is_empty() {
+                                        this.client_idx =
+                                            (this.client_idx + 1) % this.clients.len();
+                                        cx.notify();
+                                    }
+                                }),
+                            ),
                     )
                     .child(
                         div()
@@ -401,13 +436,24 @@ impl Render for InvoiceEditor {
                             .px_3()
                             .py_1()
                             .rounded_md()
-                            .bg(if self.aib_applies { rgb(0x2f81f7) } else { rgb(0x30363d) })
+                            .bg(if self.aib_applies {
+                                rgb(0x2f81f7)
+                            } else {
+                                rgb(0x30363d)
+                            })
                             .cursor_pointer()
-                            .child(if self.aib_applies { "AIB 1% : oui" } else { "AIB 1% : non" })
-                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _e, _w, cx| {
-                                this.aib_applies = !this.aib_applies;
-                                cx.notify();
-                            })),
+                            .child(if self.aib_applies {
+                                "AIB 1% : oui"
+                            } else {
+                                "AIB 1% : non"
+                            })
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _e, _w, cx| {
+                                    this.aib_applies = !this.aib_applies;
+                                    cx.notify();
+                                }),
+                            ),
                     ),
             )
             .child(lines_col)
@@ -421,9 +467,12 @@ impl Render for InvoiceEditor {
                     .cursor_pointer()
                     .w(px(120.))
                     .child("+ Ligne")
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _e, _w, cx| {
-                        this.add_line(cx);
-                    })),
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _e, _w, cx| {
+                            this.add_line(cx);
+                        }),
+                    ),
             )
             // totals block — same fiscal math as the server (best-domain)
             .child(
@@ -456,10 +505,17 @@ impl Render for InvoiceEditor {
                             .bg(rgb(0x2f81f7))
                             .text_color(white())
                             .cursor_pointer()
-                            .child(if self.busy { "Enregistrement…" } else { "Enregistrer" })
-                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _e, _w, cx| {
-                                this.save(cx);
-                            })),
+                            .child(if self.busy {
+                                "Enregistrement…"
+                            } else {
+                                "Enregistrer"
+                            })
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _e, _w, cx| {
+                                    this.save(cx);
+                                }),
+                            ),
                     )
                     .child(
                         div()
@@ -470,11 +526,19 @@ impl Render for InvoiceEditor {
                             .bg(rgb(0x30363d))
                             .cursor_pointer()
                             .child("Annuler")
-                            .on_mouse_down(MouseButton::Left, cx.listener(|_this, _e, _w, cx| {
-                                cx.emit(EditorDone { saved: false });
-                            })),
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|_this, _e, _w, cx| {
+                                    cx.emit(EditorDone { saved: false });
+                                }),
+                            ),
                     ),
             )
-            .child(div().text_sm().text_color(rgb(0x8b949e)).child(self.status.clone()))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(0x8b949e))
+                    .child(self.status.clone()),
+            )
     }
 }

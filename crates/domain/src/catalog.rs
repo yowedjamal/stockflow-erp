@@ -21,8 +21,8 @@ pub struct Product {
     pub photo_media_id: Option<Uuid>, // was Produit.Photo blob
     pub purchase_price: Decimal,
     pub sale_price: Decimal,
-    pub tax_group: TaxGroup,          // drives invoice tax breakdown
-    pub reorder_level: Decimal,       // was QteReappro
+    pub tax_group: TaxGroup,    // drives invoice tax breakdown
+    pub reorder_level: Decimal, // was QteReappro
     pub is_active: bool,
 }
 

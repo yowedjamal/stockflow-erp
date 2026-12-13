@@ -71,19 +71,19 @@ pub struct Order {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Invoice {
     pub id: Uuid,
-    pub number: String,              // FA00000098 — generated from InvoiceType prefix + year seq
-    pub reference: Option<String>,   // was reffacture
+    pub number: String, // FA00000098 — generated from InvoiceType prefix + year seq
+    pub reference: Option<String>, // was reffacture
     pub ticket_reference: Option<String>, // was referenceTicket
     pub type_id: Uuid,
     pub client_id: Uuid,
-    pub agent_id: Option<Uuid>,      // seller printed on invoice ("Vendeur:")
+    pub agent_id: Option<Uuid>, // seller printed on invoice ("Vendeur:")
     pub order_id: Option<Uuid>,
     pub billing_address_id: Option<Uuid>,
     pub shipping_address_id: Option<Uuid>,
     pub delivery_mode_id: Option<Uuid>,
     pub date: NaiveDate,
     pub status: DocStatus,
-    pub is_credit_note: bool,        // merges Avoir into one document model
+    pub is_credit_note: bool, // merges Avoir into one document model
     pub credit_note_of: Option<Uuid>,
     pub totals: InvoiceTotals,
     pub aib_applies: bool,

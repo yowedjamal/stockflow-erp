@@ -9,10 +9,10 @@ use best_domain::{AuditAction, Module, Permission};
 use serde::Deserialize;
 use uuid::Uuid;
 
+use super::shared::to_json;
 use crate::audit;
 use crate::auth::{ApiError, AuthUser};
 use crate::state::AppState;
-use super::shared::to_json;
 
 /// GET /company — the fiche société (used by invoice headers + declaration).
 pub async fn get(
@@ -24,7 +24,9 @@ pub async fn get(
         .fetch_optional(&state.pool)
         .await
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
-    Ok(Json(row.as_ref().map(to_json).unwrap_or(serde_json::Value::Null)))
+    Ok(Json(
+        row.as_ref().map(to_json).unwrap_or(serde_json::Value::Null),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -82,8 +84,15 @@ pub async fn put(
     .execute(&state.pool)
     .await
     .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
-    audit::record(&state.pool, Some(auth.user.id), AuditAction::Update,
-        "company", None, serde_json::json!({})).await;
+    audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        AuditAction::Update,
+        "company",
+        None,
+        serde_json::json!({}),
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -93,18 +102,19 @@ pub async fn setup_status(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let bad = || ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error");
-    let company_configured: bool = sqlx::query_scalar(
-        "SELECT COUNT(*) > 0 FROM company WHERE name != '' AND ifu != ''",
-    )
-    .fetch_one(&state.pool)
-    .await
-    .map_err(|_| bad())?;
-    let has_clients: bool =
-        sqlx::query_scalar("SELECT COUNT(*) > 0 FROM clients")
-            .fetch_one(&state.pool).await.map_err(|_| bad())?;
-    let has_products: bool =
-        sqlx::query_scalar("SELECT COUNT(*) > 0 FROM products")
-            .fetch_one(&state.pool).await.map_err(|_| bad())?;
+    let company_configured: bool =
+        sqlx::query_scalar("SELECT COUNT(*) > 0 FROM company WHERE name != '' AND ifu != ''")
+            .fetch_one(&state.pool)
+            .await
+            .map_err(|_| bad())?;
+    let has_clients: bool = sqlx::query_scalar("SELECT COUNT(*) > 0 FROM clients")
+        .fetch_one(&state.pool)
+        .await
+        .map_err(|_| bad())?;
+    let has_products: bool = sqlx::query_scalar("SELECT COUNT(*) > 0 FROM products")
+        .fetch_one(&state.pool)
+        .await
+        .map_err(|_| bad())?;
     let fiscal_enabled: bool = sqlx::query_scalar(
         "SELECT COUNT(*) > 0 FROM fiscal_settings WHERE enabled = 1 AND api_token != ''",
     )
@@ -112,7 +122,9 @@ pub async fn setup_status(
     .await
     .map_err(|_| bad())?;
     let imports: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM import_batches")
-        .fetch_one(&state.pool).await.map_err(|_| bad())?;
+        .fetch_one(&state.pool)
+        .await
+        .map_err(|_| bad())?;
     let _ = auth;
     Ok(Json(serde_json::json!({
         "company_configured": company_configured,

@@ -49,7 +49,9 @@ impl TextInput {
             _ => {
                 if let Some(ch) = &ev.keystroke.key_char {
                     for c in ch.chars() {
-                        if !c.is_control() && (!self.numeric || c.is_ascii_digit() || ".-".contains(c)) {
+                        if !c.is_control()
+                            && (!self.numeric || c.is_ascii_digit() || ".-".contains(c))
+                        {
                             self.text.push(c);
                         }
                     }
@@ -87,12 +89,23 @@ impl Render for TextInput {
             .rounded_md()
             .bg(rgb(0x1c2128))
             .border_1()
-            .border_color(if focused { rgb(0x2f81f7) } else { rgb(0x30363d) })
-            .text_color(if self.text.is_empty() { rgb(0x8b949e) } else { rgb(0xe6e6e6) })
+            .border_color(if focused {
+                rgb(0x2f81f7)
+            } else {
+                rgb(0x30363d)
+            })
+            .text_color(if self.text.is_empty() {
+                rgb(0x8b949e)
+            } else {
+                rgb(0xe6e6e6)
+            })
             .cursor_text()
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _ev, window, _cx| {
-                window.focus(&this.focus);
-            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _ev, window, _cx| {
+                    window.focus(&this.focus);
+                }),
+            )
             .on_key_down(cx.listener(|this, ev, _w, cx| this.handle_key(ev, cx)))
             .child(content)
     }

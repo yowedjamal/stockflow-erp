@@ -58,7 +58,10 @@ pub struct Pipeline<'a> {
 }
 
 impl<'a> Pipeline<'a> {
-    pub fn run(&mut self, entity_hint: Option<crate::EntityKind>) -> Result<ImportOutcome, MigrateError> {
+    pub fn run(
+        &mut self,
+        entity_hint: Option<crate::EntityKind>,
+    ) -> Result<ImportOutcome, MigrateError> {
         let mut out = ImportOutcome {
             total: 0,
             imported: 0,

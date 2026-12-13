@@ -71,10 +71,10 @@ impl AuthUser {
         if self.user.is_supervisor {
             return Ok(());
         }
-        let ok = self
-            .grants
-            .iter()
-            .any(|g| g.module == module && (g.permissions.contains(&perm) || g.permissions.contains(&Permission::Admin)));
+        let ok = self.grants.iter().any(|g| {
+            g.module == module
+                && (g.permissions.contains(&perm) || g.permissions.contains(&Permission::Admin))
+        });
         if ok {
             Ok(())
         } else {
@@ -128,13 +128,12 @@ impl FromRequestParts<Arc<AppState>> for AuthUser {
             .unwrap_or_else(|_| chrono::Utc::now()),
         };
 
-        let grant_rows = sqlx::query(
-            "SELECT module, permissions FROM role_grants WHERE role_id = ?1",
-        )
-        .bind(user.role_id.to_string())
-        .fetch_all(&state.pool)
-        .await
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
+        let grant_rows =
+            sqlx::query("SELECT module, permissions FROM role_grants WHERE role_id = ?1")
+                .bind(user.role_id.to_string())
+                .fetch_all(&state.pool)
+                .await
+                .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
 
         let grants = grant_rows
             .iter()
@@ -143,7 +142,11 @@ impl FromRequestParts<Arc<AppState>> for AuthUser {
                     serde_json::from_str(&format!("\"{}\"", r.get::<&str, _>("module"))).ok()?;
                 let permissions: Vec<Permission> =
                     serde_json::from_str(r.get::<&str, _>("permissions")).ok()?;
-                Some(ModuleGrant { role_id: user.role_id, module, permissions })
+                Some(ModuleGrant {
+                    role_id: user.role_id,
+                    module,
+                    permissions,
+                })
             })
             .collect();
 
@@ -206,7 +209,12 @@ pub async fn login(
         created_at: chrono::Utc::now(),
     };
     let grants = load_grants(&state.pool, user.role_id).await;
-    Ok(Json(Session { token, user, grants, expires_at: expires }))
+    Ok(Json(Session {
+        token,
+        user,
+        grants,
+        expires_at: expires,
+    }))
 }
 
 async fn load_grants(pool: &SqlitePool, role_id: Uuid) -> Vec<ModuleGrant> {
@@ -221,7 +229,11 @@ async fn load_grants(pool: &SqlitePool, role_id: Uuid) -> Vec<ModuleGrant> {
                 serde_json::from_str(&format!("\"{}\"", r.get::<&str, _>("module"))).ok()?;
             let permissions: Vec<Permission> =
                 serde_json::from_str(r.get::<&str, _>("permissions")).ok()?;
-            Some(ModuleGrant { role_id, module, permissions })
+            Some(ModuleGrant {
+                role_id,
+                module,
+                permissions,
+            })
         })
         .collect()
 }
@@ -233,7 +245,10 @@ pub struct MeResponse {
 }
 
 pub async fn me(auth: AuthUser) -> Json<MeResponse> {
-    Json(MeResponse { user: auth.user, grants: auth.grants })
+    Json(MeResponse {
+        user: auth.user,
+        grants: auth.grants,
+    })
 }
 
 pub async fn logout(auth: AuthUser) -> StatusCode {
@@ -255,7 +270,10 @@ pub async fn change_password(
     Json(req): Json<ChangePasswordRequest>,
 ) -> Result<StatusCode, ApiError> {
     if req.new_password.len() < 8 {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "password too short (min 8)"));
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "password too short (min 8)",
+        ));
     }
     let hash: Option<String> = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?1")
         .bind(auth.user.id.to_string())
@@ -272,12 +290,21 @@ pub async fn change_password(
         .execute(&state.pool)
         .await
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
-    sqlx::query("DELETE FROM sessions WHERE user_id = ?1 AND expires_at < datetime('now', '+12 hours')")
-        .bind(auth.user.id.to_string())
-        .execute(&state.pool)
-        .await
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
-    crate::audit::record(&state.pool, Some(auth.user.id), best_domain::AuditAction::Update,
-        "user", Some(auth.user.id), serde_json::json!({"changed": "password"})).await;
+    sqlx::query(
+        "DELETE FROM sessions WHERE user_id = ?1 AND expires_at < datetime('now', '+12 hours')",
+    )
+    .bind(auth.user.id.to_string())
+    .execute(&state.pool)
+    .await
+    .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
+    crate::audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        best_domain::AuditAction::Update,
+        "user",
+        Some(auth.user.id),
+        serde_json::json!({"changed": "password"}),
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }

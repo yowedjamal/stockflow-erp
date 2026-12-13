@@ -18,8 +18,13 @@ pub enum FormKind {
     Product,
 }
 
-const TAX_GROUPS: [TaxGroup; 5] =
-    [TaxGroup::A, TaxGroup::B, TaxGroup::C, TaxGroup::D, TaxGroup::E];
+const TAX_GROUPS: [TaxGroup; 5] = [
+    TaxGroup::A,
+    TaxGroup::B,
+    TaxGroup::C,
+    TaxGroup::D,
+    TaxGroup::E,
+];
 
 pub struct CreateForm {
     kind: FormKind,
@@ -29,8 +34,8 @@ pub struct CreateForm {
     extra1: Entity<TextInput>,
     extra2: Entity<TextInput>,
     extra3: Entity<TextInput>,
-    kind_private: bool,   // client: private/public
-    tax_idx: usize,       // product: tax group
+    kind_private: bool, // client: private/public
+    tax_idx: usize,     // product: tax group
     status: String,
     busy: bool,
 }
@@ -50,7 +55,14 @@ impl CreateForm {
             kind,
             client,
             name: cx.new(|cx| {
-                TextInput::new(if kind == FormKind::Client { "Nom" } else { "Désignation" }, cx)
+                TextInput::new(
+                    if kind == FormKind::Client {
+                        "Nom"
+                    } else {
+                        "Désignation"
+                    },
+                    cx,
+                )
             }),
             extra1: cx.new(|cx| TextInput::new(e1, cx)),
             extra2,
@@ -94,27 +106,33 @@ impl CreateForm {
             FormKind::Client => "/clients",
             FormKind::Product => "/products",
         };
-        cx.spawn(async move |this: WeakEntity<CreateForm>, cx: &mut AsyncApp| {
-            let r = api.post(path, body).await;
-            this.update(cx, |this, cx| {
-                this.busy = false;
-                match r {
-                    Ok(_) => {
-                        this.status = "Enregistré".into();
-                        cx.emit(Saved);
+        cx.spawn(
+            async move |this: WeakEntity<CreateForm>, cx: &mut AsyncApp| {
+                let r = api.post(path, body).await;
+                this.update(cx, |this, cx| {
+                    this.busy = false;
+                    match r {
+                        Ok(_) => {
+                            this.status = "Enregistré".into();
+                            cx.emit(Saved);
+                        }
+                        Err(e) => this.status = format!("Erreur : {e}"),
                     }
-                    Err(e) => this.status = format!("Erreur : {e}"),
-                }
-                cx.notify();
-            })
-            .ok();
-        })
+                    cx.notify();
+                })
+                .ok();
+            },
+        )
         .detach();
     }
 }
 
 fn opt(s: String) -> Option<String> {
-    if s.is_empty() { None } else { Some(s) }
+    if s.is_empty() {
+        None
+    } else {
+        Some(s)
+    }
 }
 
 impl EventEmitter<Saved> for CreateForm {}
@@ -144,14 +162,25 @@ impl Render for CreateForm {
                     .px_3()
                     .py_1()
                     .rounded_md()
-                    .bg(if self.kind_private { rgb(0x2f81f7) } else { rgb(0x7b4dd6) })
+                    .bg(if self.kind_private {
+                        rgb(0x2f81f7)
+                    } else {
+                        rgb(0x7b4dd6)
+                    })
                     .cursor_pointer()
                     .w(px(140.))
-                    .child(if self.kind_private { "Privé" } else { "Public (IFU)" })
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _e, _w, cx| {
-                        this.kind_private = !this.kind_private;
-                        cx.notify();
-                    })),
+                    .child(if self.kind_private {
+                        "Privé"
+                    } else {
+                        "Public (IFU)"
+                    })
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _e, _w, cx| {
+                            this.kind_private = !this.kind_private;
+                            cx.notify();
+                        }),
+                    ),
             );
         } else {
             let tg = TAX_GROUPS[self.tax_idx];
@@ -165,10 +194,13 @@ impl Render for CreateForm {
                     .cursor_pointer()
                     .w(px(180.))
                     .child(format!("Groupe d'impôt : {:?}", tg))
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _e, _w, cx| {
-                        this.tax_idx = (this.tax_idx + 1) % TAX_GROUPS.len();
-                        cx.notify();
-                    })),
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _e, _w, cx| {
+                            this.tax_idx = (this.tax_idx + 1) % TAX_GROUPS.len();
+                            cx.notify();
+                        }),
+                    ),
             );
         }
         form.child(
@@ -182,8 +214,16 @@ impl Render for CreateForm {
                 .cursor_pointer()
                 .w(px(130.))
                 .child(if self.busy { "…" } else { "Enregistrer" })
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _e, _w, cx| this.save(cx))),
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _e, _w, cx| this.save(cx)),
+                ),
         )
-        .child(div().text_sm().text_color(rgb(0x8b949e)).child(self.status.clone()))
+        .child(
+            div()
+                .text_sm()
+                .text_color(rgb(0x8b949e))
+                .child(self.status.clone()),
+        )
     }
 }

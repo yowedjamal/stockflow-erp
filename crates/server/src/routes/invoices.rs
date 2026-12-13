@@ -11,10 +11,10 @@ use serde::Deserialize;
 use sqlx::{FromRow, Row};
 use uuid::Uuid;
 
+use super::shared::{next_number, to_json};
 use crate::audit;
 use crate::auth::{ApiError, AuthUser};
 use crate::state::AppState;
-use super::shared::{next_number, to_json};
 
 // ---------- read ----------
 
@@ -53,14 +53,12 @@ pub async fn get(
     Path(id): Path<Uuid>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     auth.require(Module::Sales, Permission::Read)?;
-    let inv = sqlx::query(
-        "SELECT * FROM invoices WHERE id = ?1",
-    )
-    .bind(id.to_string())
-    .fetch_optional(&state.pool)
-    .await
-    .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?
-    .ok_or(ApiError(StatusCode::NOT_FOUND, "invoice not found"))?;
+    let inv = sqlx::query("SELECT * FROM invoices WHERE id = ?1")
+        .bind(id.to_string())
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?
+        .ok_or(ApiError(StatusCode::NOT_FOUND, "invoice not found"))?;
 
     let lines = sqlx::query(
         "SELECT id, product_id, reference, label,
@@ -93,10 +91,10 @@ pub struct InvoiceLineInput {
 
 #[derive(Deserialize)]
 pub struct InvoiceInput {
-    type_prefix: String,          // "FA" — resolves invoice_types + numbering
+    type_prefix: String, // "FA" — resolves invoice_types + numbering
     client_id: Uuid,
     agent_id: Option<Uuid>,
-    date: String,                 // ISO date
+    date: String, // ISO date
     is_credit_note: Option<bool>,
     credit_note_of: Option<Uuid>,
     aib_applies: Option<bool>,
@@ -113,7 +111,10 @@ pub async fn create(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     auth.require(Module::Sales, Permission::Create)?;
     if input.lines.is_empty() {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "invoice needs at least one line"));
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "invoice needs at least one line",
+        ));
     }
     let bad = || ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error");
 
@@ -185,7 +186,12 @@ pub async fn create(
         .bind(t.quantity.to_string())
         .bind(t.unit_price.to_string())
         .bind(t.discount.to_string())
-        .bind(serde_json::to_string(&t.tax_group).unwrap_or("\"B\"".into()).trim_matches('"').to_string())
+        .bind(
+            serde_json::to_string(&t.tax_group)
+                .unwrap_or("\"B\"".into())
+                .trim_matches('"')
+                .to_string(),
+        )
         .bind(i as i64)
         .execute(&mut *tx)
         .await
@@ -219,8 +225,15 @@ pub async fn create(
     }
 
     tx.commit().await.map_err(|_| bad())?;
-    audit::record(&state.pool, Some(auth.user.id), AuditAction::Create, "invoice", Some(id),
-        serde_json::json!({"number": number, "net_a_payer": totals.net_a_payer.to_string()})).await;
+    audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        AuditAction::Create,
+        "invoice",
+        Some(id),
+        serde_json::json!({"number": number, "net_a_payer": totals.net_a_payer.to_string()}),
+    )
+    .await;
 
     Ok(Json(serde_json::json!({
         "id": id, "number": number, "totals": totals,
@@ -249,11 +262,18 @@ pub async fn normalize(
         return Err(ApiError(StatusCode::CONFLICT, "voided invoice"));
     }
 
-    let result = super::fiscal::certify(
-        &state.pool, id, &auth.user.login, &auth.user.id.to_string(),
-    ).await?;
-    audit::record(&state.pool, Some(auth.user.id), AuditAction::FiscalNormalize,
-        "invoice", Some(id), serde_json::json!({"result": result["status"]})).await;
+    let result =
+        super::fiscal::certify(&state.pool, id, &auth.user.login, &auth.user.id.to_string())
+            .await?;
+    audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        AuditAction::FiscalNormalize,
+        "invoice",
+        Some(id),
+        serde_json::json!({"result": result["status"]}),
+    )
+    .await;
     Ok(Json(result))
 }
 
@@ -283,12 +303,22 @@ pub async fn void_invoice(
     .map_err(|_| bad())?
     .rows_affected();
     if n == 0 {
-        return Err(ApiError(StatusCode::NOT_FOUND, "invoice not found or already voided"));
+        return Err(ApiError(
+            StatusCode::NOT_FOUND,
+            "invoice not found or already voided",
+        ));
     }
     // If the invoice was certified, cancel it on e-MCeF too.
     super::fiscal::cancel(&state.pool, id).await?;
-    audit::record(&state.pool, Some(auth.user.id), AuditAction::Void, "invoice", Some(id),
-        serde_json::json!({"reason": input.reason})).await;
+    audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        AuditAction::Void,
+        "invoice",
+        Some(id),
+        serde_json::json!({"reason": input.reason}),
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -345,16 +375,23 @@ pub async fn add_payment(
     .fetch_one(&mut *tx)
     .await
     .map_err(|_| bad())?;
-    let due: Option<String> = sqlx::query_scalar(
-        "SELECT CAST(net_a_payer AS TEXT) FROM invoices WHERE id=?1",
-    )
-    .bind(invoice_id.to_string())
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(|_| bad())?;
-    let paid = paid.and_then(|s| s.parse::<Decimal>().ok()).unwrap_or_default();
-    let due = due.and_then(|s| s.parse::<Decimal>().ok()).unwrap_or_default();
-    let status = if paid >= due { "paid" } else { "partially_paid" };
+    let due: Option<String> =
+        sqlx::query_scalar("SELECT CAST(net_a_payer AS TEXT) FROM invoices WHERE id=?1")
+            .bind(invoice_id.to_string())
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| bad())?;
+    let paid = paid
+        .and_then(|s| s.parse::<Decimal>().ok())
+        .unwrap_or_default();
+    let due = due
+        .and_then(|s| s.parse::<Decimal>().ok())
+        .unwrap_or_default();
+    let status = if paid >= due {
+        "paid"
+    } else {
+        "partially_paid"
+    };
     sqlx::query("UPDATE invoices SET status=?1 WHERE id=?2 AND status != 'voided'")
         .bind(status)
         .bind(invoice_id.to_string())
@@ -363,8 +400,15 @@ pub async fn add_payment(
         .map_err(|_| bad())?;
 
     tx.commit().await.map_err(|_| bad())?;
-    audit::record(&state.pool, Some(auth.user.id), AuditAction::Create, "payment", Some(pay_id),
-        serde_json::json!({"invoice_id": invoice_id, "amount": input.amount.to_string()})).await;
+    audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        AuditAction::Create,
+        "payment",
+        Some(pay_id),
+        serde_json::json!({"invoice_id": invoice_id, "amount": input.amount.to_string()}),
+    )
+    .await;
     Ok(Json(serde_json::json!({"id": pay_id, "number": number})))
 }
 
@@ -409,7 +453,10 @@ pub async fn credit_note(
     .map_err(|_| bad())?
     .ok_or(ApiError(StatusCode::NOT_FOUND, "invoice not found"))?;
     if src.get::<i64, _>("is_credit_note") == 1 {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "cannot credit a credit note"));
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "cannot credit a credit note",
+        ));
     }
     if src.get::<&str, _>("status") == "voided" {
         return Err(ApiError(StatusCode::CONFLICT, "voided invoice"));
@@ -495,8 +542,15 @@ pub async fn credit_note(
     }
 
     tx.commit().await.map_err(|_| bad())?;
-    audit::record(&state.pool, Some(auth.user.id), AuditAction::Create, "invoice",
-        Some(av_id), serde_json::json!({"number": number, "credit_of": id})).await;
+    audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        AuditAction::Create,
+        "invoice",
+        Some(av_id),
+        serde_json::json!({"number": number, "credit_of": id}),
+    )
+    .await;
     Ok(Json(serde_json::json!({"id": av_id, "number": number})))
 }
 
@@ -524,7 +578,10 @@ pub async fn add_schedule(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     auth.require(Module::Payments, Permission::Create)?;
     if input.installments.is_empty() {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "schedule needs installments"));
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "schedule needs installments",
+        ));
     }
     let bad = || ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error");
     let mut tx = state.pool.begin().await.map_err(|_| bad())?;
@@ -561,8 +618,15 @@ pub async fn add_schedule(
         .map_err(|_| bad())?;
     }
     tx.commit().await.map_err(|_| bad())?;
-    audit::record(&state.pool, Some(auth.user.id), AuditAction::Create,
-        "payment_schedule", Some(sched_id), serde_json::json!({"invoice_id": invoice_id})).await;
+    audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        AuditAction::Create,
+        "payment_schedule",
+        Some(sched_id),
+        serde_json::json!({"invoice_id": invoice_id}),
+    )
+    .await;
     Ok(Json(serde_json::json!({"id": sched_id})))
 }
 

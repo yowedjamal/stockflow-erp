@@ -51,30 +51,32 @@ impl ImportView {
             busy: false,
         };
         let api = view.client.clone();
-        cx.spawn(async move |this: WeakEntity<ImportView>, cx: &mut AsyncApp| {
-            let r = api.get("/import/sources").await;
-            this.update(cx, |this, cx| {
-                if let Ok(v) = r {
-                    this.sources = v["sources"]
-                        .as_array()
-                        .map(|a| {
-                            a.iter()
-                                .map(|s| Source {
-                                    id: s["id"].as_str().unwrap_or_default().to_string(),
-                                    label: s["label"].as_str().unwrap_or_default().to_string(),
-                                    hint: s["hint"].as_str().unwrap_or_default().to_string(),
-                                })
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    this.status = "Choisissez votre application source".into();
-                } else {
-                    this.status = format!("Erreur : {}", r.err().unwrap());
-                }
-                cx.notify();
-            })
-            .ok();
-        })
+        cx.spawn(
+            async move |this: WeakEntity<ImportView>, cx: &mut AsyncApp| {
+                let r = api.get("/import/sources").await;
+                this.update(cx, |this, cx| {
+                    if let Ok(v) = r {
+                        this.sources = v["sources"]
+                            .as_array()
+                            .map(|a| {
+                                a.iter()
+                                    .map(|s| Source {
+                                        id: s["id"].as_str().unwrap_or_default().to_string(),
+                                        label: s["label"].as_str().unwrap_or_default().to_string(),
+                                        hint: s["hint"].as_str().unwrap_or_default().to_string(),
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        this.status = "Choisissez votre application source".into();
+                    } else {
+                        this.status = format!("Erreur : {}", r.err().unwrap());
+                    }
+                    cx.notify();
+                })
+                .ok();
+            },
+        )
         .detach();
         view
     }
@@ -83,7 +85,9 @@ impl ImportView {
         if self.busy {
             return;
         }
-        let Some(src) = self.sources.get(self.source_idx) else { return };
+        let Some(src) = self.sources.get(self.source_idx) else {
+            return;
+        };
         let api = self.client.clone();
         let body = json!({
             "source": src.id,
@@ -177,10 +181,13 @@ impl Render for ImportView {
                     .bg(if active { rgb(0x1a2a3d) } else { rgb(0x141a22) })
                     .cursor_pointer()
                     .child(s.label.clone())
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _e, _w, cx| {
-                        this.source_idx = i;
-                        cx.notify();
-                    })),
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _e, _w, cx| {
+                            this.source_idx = i;
+                            cx.notify();
+                        }),
+                    ),
             );
         }
 
@@ -197,10 +204,13 @@ impl Render for ImportView {
                     .bg(if on { rgb(0x2f81f7) } else { rgb(0x30363d) })
                     .cursor_pointer()
                     .child(label.to_string())
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _e, _w, cx| {
-                        this.entities[i] = !this.entities[i];
-                        cx.notify();
-                    })),
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _e, _w, cx| {
+                            this.entities[i] = !this.entities[i];
+                            cx.notify();
+                        }),
+                    ),
             );
         }
 
@@ -254,17 +264,24 @@ impl Render for ImportView {
                             .px_3()
                             .py_1()
                             .rounded_md()
-                            .bg(if self.dry_run { rgb(0x2f81f7) } else { rgb(0x30363d) })
+                            .bg(if self.dry_run {
+                                rgb(0x2f81f7)
+                            } else {
+                                rgb(0x30363d)
+                            })
                             .cursor_pointer()
                             .child(if self.dry_run {
                                 "Simulation : OUI (rien n'écrit)"
                             } else {
                                 "Simulation : non"
                             })
-                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _e, _w, cx| {
-                                this.dry_run = !this.dry_run;
-                                cx.notify();
-                            })),
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _e, _w, cx| {
+                                    this.dry_run = !this.dry_run;
+                                    cx.notify();
+                                }),
+                            ),
                     )
                     .child(
                         div()
@@ -275,13 +292,25 @@ impl Render for ImportView {
                             .bg(rgb(0x2f81f7))
                             .text_color(white())
                             .cursor_pointer()
-                            .child(if self.busy { "Import…" } else { "Lancer l'import" })
-                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _e, _w, cx| {
-                                this.start(cx);
-                            })),
+                            .child(if self.busy {
+                                "Import…"
+                            } else {
+                                "Lancer l'import"
+                            })
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _e, _w, cx| {
+                                    this.start(cx);
+                                }),
+                            ),
                     ),
             )
-            .child(div().text_sm().text_color(rgb(0x8b949e)).child(self.status.clone()))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(0x8b949e))
+                    .child(self.status.clone()),
+            )
             .child(div().text_sm().child(self.batch_stats.clone()))
             .child(items_col)
     }

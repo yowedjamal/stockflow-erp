@@ -38,7 +38,10 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/invoices/{id}", get(invoices::get))
         .route("/invoices/{id}/normalize", post(invoices::normalize))
         .route("/invoices/{id}/void", post(invoices::void_invoice))
-        .route("/invoices/{id}/payments", get(invoices::list_payments).post(invoices::add_payment))
+        .route(
+            "/invoices/{id}/payments",
+            get(invoices::list_payments).post(invoices::add_payment),
+        )
         .route("/invoices/{id}/credit-note", post(invoices::credit_note))
         .route("/invoices/{id}/schedule", post(invoices::add_schedule))
         .route("/quotes", get(quotes::list).post(quotes::create))
@@ -50,19 +53,31 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/orders/{id}/to-delivery", post(orders::to_delivery))
         .route("/delivery-notes", get(deliveries::list))
         .route("/delivery-notes/{id}", get(deliveries::get))
-        .route("/delivery-notes/{id}/delivered", post(deliveries::mark_delivered))
+        .route(
+            "/delivery-notes/{id}/delivered",
+            post(deliveries::mark_delivered),
+        )
         .route("/delivery-notes/{id}/void", post(deliveries::void_note))
         .route("/tills", get(tills::list))
         .route("/till-sessions/current", get(tills::current))
         .route("/till-sessions", post(tills::open))
         .route("/till-sessions/{id}/close", post(tills::close))
         .route("/installments/due", get(invoices::due_installments))
-        .route("/fiscal/settings", get(fiscal::get_settings).put(fiscal::put_settings))
+        .route(
+            "/fiscal/settings",
+            get(fiscal::get_settings).put(fiscal::put_settings),
+        )
         .route("/fiscal/status", get(fiscal::status))
-        .route("/fiscal/test-suite", get(fiscal::test_suite_status).post(fiscal::run_test_suite))
+        .route(
+            "/fiscal/test-suite",
+            get(fiscal::test_suite_status).post(fiscal::run_test_suite),
+        )
         .route("/fiscal/declaration", get(fiscal::declaration))
         .route("/import/sources", get(import::sources))
-        .route("/import/batches", get(import::batches).post(import::start_batch))
+        .route(
+            "/import/batches",
+            get(import::batches).post(import::start_batch),
+        )
         .route("/import/batches/{id}", get(import::batch_detail))
         .route("/company", get(company::get).put(company::put))
         .route("/setup/status", get(company::setup_status))
@@ -73,6 +88,9 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/reports/stock-journal", get(reports::stock_journal))
         .route("/reports/client-balances", get(reports::client_balances))
         .route("/stock/levels", get(stock::levels))
-        .route("/stock/movements", get(stock::movements).post(stock::post_movement))
+        .route(
+            "/stock/movements",
+            get(stock::movements).post(stock::post_movement),
+        )
         .route("/users", get(users::list).post(users::create))
 }

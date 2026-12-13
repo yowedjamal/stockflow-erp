@@ -27,17 +27,17 @@ pub struct Role {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Module {
-    Catalog,       // produits, familles, matières premières
-    Tiers,         // clients, fournisseurs, adresses, agents
-    Sales,         // devis, commandes, livraisons, factures, avoirs
-    Pos,           // caisse / tickets
-    Payments,      // règlements, bordereaux, échéanciers, versements
-    Stock,         // entrées, sorties, inventaire, journal de stock
-    Purchasing,    // approvisionnements, commandes fournisseurs
-    Finance,       // dépenses, charges, opérations bancaires
-    Fiscal,        // MECeF normalization, tax reports
-    Reports,       // états & requêtes
-    Admin,         // utilisateurs, rôles, paramètres, audit
+    Catalog,    // produits, familles, matières premières
+    Tiers,      // clients, fournisseurs, adresses, agents
+    Sales,      // devis, commandes, livraisons, factures, avoirs
+    Pos,        // caisse / tickets
+    Payments,   // règlements, bordereaux, échéanciers, versements
+    Stock,      // entrées, sorties, inventaire, journal de stock
+    Purchasing, // approvisionnements, commandes fournisseurs
+    Finance,    // dépenses, charges, opérations bancaires
+    Fiscal,     // MECeF normalization, tax reports
+    Reports,    // états & requêtes
+    Admin,      // utilisateurs, rôles, paramètres, audit
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,7 +79,7 @@ pub struct LoginRequest {
 pub struct Company {
     pub id: Uuid,
     pub name: String,
-    pub ifu: String,     // Benin tax ID, printed on invoices
+    pub ifu: String, // Benin tax ID, printed on invoices
     pub rccm: String,
     pub address: String,
     pub phone: String,
