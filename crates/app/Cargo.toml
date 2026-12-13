@@ -1,0 +1,18 @@
+[package]
+name = "best-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "gpui desktop client for best-erp"
+
+[dependencies]
+best-domain = { path = "../domain" }
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+rust_decimal.workspace = true
+uuid.workspace = true
+gpui = "0.2"
+reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-features = false }
+tokio = { version = "1", features = ["full"] }
+anyhow = "1"

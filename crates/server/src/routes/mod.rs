@@ -1,0 +1,78 @@
+mod clients;
+mod company;
+mod deliveries;
+mod fiscal;
+mod import;
+mod invoices;
+mod meta;
+mod orders;
+mod products;
+mod quotes;
+mod reports;
+mod shared;
+mod stock;
+mod tills;
+mod users;
+
+use std::sync::Arc;
+
+use axum::routing::{get, post};
+use axum::Router;
+
+use crate::auth;
+use crate::state::AppState;
+
+pub fn router() -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/health", get(meta::health))
+        .route("/modules", get(meta::modules))
+        .route("/auth/login", post(auth::login))
+        .route("/auth/me", get(auth::me))
+        .route("/auth/logout", post(auth::logout))
+        .route("/auth/change-password", post(auth::change_password))
+        .route("/products", get(products::list).post(products::create))
+        .route("/products/{id}", get(products::get).put(products::update))
+        .route("/clients", get(clients::list).post(clients::create))
+        .route("/clients/{id}", get(clients::get).put(clients::update))
+        .route("/invoices", get(invoices::list).post(invoices::create))
+        .route("/invoices/{id}", get(invoices::get))
+        .route("/invoices/{id}/normalize", post(invoices::normalize))
+        .route("/invoices/{id}/void", post(invoices::void_invoice))
+        .route("/invoices/{id}/payments", get(invoices::list_payments).post(invoices::add_payment))
+        .route("/invoices/{id}/credit-note", post(invoices::credit_note))
+        .route("/invoices/{id}/schedule", post(invoices::add_schedule))
+        .route("/quotes", get(quotes::list).post(quotes::create))
+        .route("/quotes/{id}", get(quotes::get))
+        .route("/quotes/{id}/to-order", post(quotes::to_order))
+        .route("/orders", get(orders::list))
+        .route("/orders/{id}", get(orders::get))
+        .route("/orders/{id}/to-invoice", post(orders::to_invoice))
+        .route("/orders/{id}/to-delivery", post(orders::to_delivery))
+        .route("/delivery-notes", get(deliveries::list))
+        .route("/delivery-notes/{id}", get(deliveries::get))
+        .route("/delivery-notes/{id}/delivered", post(deliveries::mark_delivered))
+        .route("/delivery-notes/{id}/void", post(deliveries::void_note))
+        .route("/tills", get(tills::list))
+        .route("/till-sessions/current", get(tills::current))
+        .route("/till-sessions", post(tills::open))
+        .route("/till-sessions/{id}/close", post(tills::close))
+        .route("/installments/due", get(invoices::due_installments))
+        .route("/fiscal/settings", get(fiscal::get_settings).put(fiscal::put_settings))
+        .route("/fiscal/status", get(fiscal::status))
+        .route("/fiscal/test-suite", get(fiscal::test_suite_status).post(fiscal::run_test_suite))
+        .route("/fiscal/declaration", get(fiscal::declaration))
+        .route("/import/sources", get(import::sources))
+        .route("/import/batches", get(import::batches).post(import::start_batch))
+        .route("/import/batches/{id}", get(import::batch_detail))
+        .route("/company", get(company::get).put(company::put))
+        .route("/setup/status", get(company::setup_status))
+        .route("/reports/sales-journal", get(reports::sales_journal))
+        .route("/reports/sales-by-client", get(reports::sales_by_client))
+        .route("/reports/sales-by-product", get(reports::sales_by_product))
+        .route("/reports/stock-state", get(reports::stock_state))
+        .route("/reports/stock-journal", get(reports::stock_journal))
+        .route("/reports/client-balances", get(reports::client_balances))
+        .route("/stock/levels", get(stock::levels))
+        .route("/stock/movements", get(stock::movements).post(stock::post_movement))
+        .route("/users", get(users::list).post(users::create))
+}

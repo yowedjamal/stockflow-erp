@@ -1,0 +1,16 @@
+[package]
+name = "best-migrate"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Source-agnostic data migration framework + adapters (CSV, HFSQL/WinDev)"
+
+[dependencies]
+best-domain = { path = "../domain" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+chrono.workspace = true
+rust_decimal.workspace = true
+uuid.workspace = true
+csv = "1"
