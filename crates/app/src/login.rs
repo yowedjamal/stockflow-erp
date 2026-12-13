@@ -1,11 +1,13 @@
 use gpui::{
-    div, px, rgb, AppContext, AsyncApp, Context, Entity, EventEmitter, InteractiveElement,
-    IntoElement, MouseButton, ParentElement, Render, Styled, Subscription, WeakEntity, Window,
+    div, linear_color_stop, linear_gradient, px, rgb, AppContext, AsyncApp, Context, Entity,
+    EventEmitter, InteractiveElement, IntoElement, MouseButton, ParentElement, Render, Styled,
+    Subscription, WeakEntity, Window,
 };
 
 use crate::api;
+use crate::brand;
 use crate::input::{Submit, TextInput};
-use crate::ui::{button, c, card, field, friendly_error, status_line, title, Kind};
+use crate::ui::{button, c, field, friendly_error, status_line, title, Kind};
 use best_domain::Session;
 
 /// Emitted on successful login — the root view swaps in the shell.
@@ -87,21 +89,68 @@ impl Render for LoginView {
             self.focused_once = true;
             window.focus(&self.login_input.read(cx).focus);
         }
-        div()
-            .size_full()
+        let hero =
+            div()
+                .flex_1()
+                .h_full()
+                .p_12()
+                .flex()
+                .flex_col()
+                .justify_between()
+                .bg(linear_gradient(
+                    160.,
+                    linear_color_stop(rgb(0x2563eb), 0.),
+                    linear_color_stop(rgb(0x0b1b52), 1.),
+                ))
+                .text_color(gpui::white())
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .child(brand::mark_inverse(52.))
+                        .child(div().text_3xl().child(brand::APP_NAME)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_4()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .text_size(px(40.))
+                                .child(div().child("Votre commerce,"))
+                                .child(div().child("simplement.")),
+                        )
+                        .child(div().text_lg().text_color(gpui::rgba(0xffffffcc)).child(
+                            "Factures certifiées, caisse, stock et clients au même endroit.",
+                        )),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(gpui::rgba(0xffffff99))
+                        .child("Gratuit, sans limite d'utilisateurs."),
+                );
+
+        let form = div()
+            .w(px(520.))
+            .h_full()
+            .flex_shrink_0()
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgb(c::BG))
+            .bg(rgb(c::bg()))
+            .text_color(rgb(c::text()))
             .child(
-                card()
-                    .w(px(400.))
-                    .p_8()
-                    .gap_4()
-                    .child(title(
-                        "Bienvenue",
-                        Some("Entrez vos identifiants pour commencer"),
-                    ))
+                div()
+                    .w(px(360.))
+                    .flex()
+                    .flex_col()
+                    .gap_5()
+                    .child(title("Bon retour", Some("Connectez-vous pour continuer")))
                     .child(field("Identifiant", None, self.login_input.clone()))
                     .child(field(
                         "Mot de passe",
@@ -124,6 +173,8 @@ impl Render for LoginView {
                         ),
                     )
                     .child(status_line(&self.status)),
-            )
+            );
+
+        div().size_full().flex().child(hero).child(form)
     }
 }

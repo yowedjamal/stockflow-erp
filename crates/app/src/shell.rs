@@ -6,6 +6,7 @@ use gpui::{
 use serde_json::{Map, Value};
 
 use crate::api::{self, Client, ModuleInfo};
+use crate::dashboard_view::{DashboardView, Go, Shortcut};
 use crate::doc_browser::DocBrowser;
 use crate::fiscal_view::FiscalView;
 use crate::forms::{Cancelled, CreateForm, FormKind, Saved};
@@ -62,6 +63,7 @@ pub struct ShellView {
     import: Option<Entity<ImportView>>,
     till: Option<Entity<TillView>>,
     docs: Option<Entity<DocBrowser>>,
+    dashboard: Option<Entity<DashboardView>>,
     form: Option<Entity<CreateForm>>,
     search: Entity<TextInput>,
     _subs: Vec<Subscription>,
@@ -85,6 +87,7 @@ impl ShellView {
             import: None,
             till: None,
             docs: None,
+            dashboard: None,
             form: None,
             search,
             _subs: vec![sub],
@@ -96,6 +99,13 @@ impl ShellView {
                     // Filter the manifest by the session's grants — a cashier never
                     // sees the Admin entry (was: DROITS table driving menu build).
                     this.modules = mods.into_iter().filter(|m| this.allowed(&m.id)).collect();
+                    this.modules.insert(
+                        0,
+                        ModuleInfo {
+                            id: "home".into(),
+                            label: "Accueil".into(),
+                        },
+                    );
                     this.status = String::new();
                     this.load(cx);
                     cx.notify();
@@ -124,6 +134,11 @@ impl ShellView {
         let Some(m) = self.modules.get(self.selected) else {
             return;
         };
+        if m.id == "home" {
+            self.status = String::new();
+            cx.notify();
+            return;
+        }
         let Some(path) = list_endpoint(&m.id) else {
             self.headers.clear();
             self.rows.clear();
@@ -163,12 +178,26 @@ impl ShellView {
         .detach();
     }
 
+    fn select(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.selected = i;
+        self.editor = None;
+        self.fiscal = None;
+        self.import = None;
+        self.till = None;
+        self.docs = None;
+        self.dashboard = None;
+        self.form = None;
+        self.load(cx);
+        cx.notify();
+    }
+
     fn open_editor(&mut self, kind: EditorKind, cx: &mut Context<Self>) {
         let editor = cx.new(|cx| InvoiceEditor::of_kind(kind, self.client.clone(), cx));
         let sub = cx.subscribe(&editor, |this, _e, ev: &EditorDone, cx| {
             this.editor = None;
             if ev.saved {
                 this.docs = None; // refresh the document browser on next render
+                this.dashboard = None;
             }
             cx.notify();
         });
@@ -181,6 +210,7 @@ impl ShellView {
         let form = cx.new(|cx| CreateForm::new(kind, self.client.clone(), cx));
         let sub = cx.subscribe(&form, |this, _e, _s: &Saved, cx| {
             this.form = None;
+            this.dashboard = None;
             this.load(cx);
             cx.notify();
         });
@@ -231,13 +261,13 @@ impl ShellView {
                 .child(status_line(&msg));
         }
 
-        let mut head = div().flex().bg(rgb(c::HEAD)).px_3().py_2();
+        let mut head = div().flex().bg(rgb(c::head())).px_3().py_2();
         for h in &cols {
             head = head.child(
                 div()
                     .w(px(column_width(h)))
                     .text_sm()
-                    .text_color(rgb(c::MUTED))
+                    .text_color(rgb(c::muted()))
                     .child(column_label(h)),
             );
         }
@@ -248,12 +278,11 @@ impl ShellView {
             .overflow_y_scroll()
             .flex_1();
         for (i, row) in shown.iter().enumerate() {
-            let mut line =
-                div()
-                    .flex()
-                    .px_3()
-                    .py_2()
-                    .bg(rgb(if i % 2 == 0 { c::ROW_A } else { c::ROW_B }));
+            let mut line = div().flex().px_3().py_2().bg(rgb(if i % 2 == 0 {
+                c::row_a()
+            } else {
+                c::row_b()
+            }));
             for h in &cols {
                 line = line.child(
                     div()
@@ -271,7 +300,7 @@ impl ShellView {
             .overflow_hidden()
             .rounded_md()
             .border_1()
-            .border_color(rgb(c::BORDER))
+            .border_color(rgb(c::border()))
             .child(head)
             .child(body)
             .child(
@@ -279,7 +308,7 @@ impl ShellView {
                     .px_3()
                     .py_1()
                     .text_sm()
-                    .text_color(rgb(c::MUTED))
+                    .text_color(rgb(c::muted()))
                     .child(format!("{} élément(s)", shown.len())),
             )
     }
@@ -305,59 +334,123 @@ fn subtitle(module_id: &str) -> Option<&'static str> {
 impl Render for ShellView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut sidebar = div()
-            .w(px(240.))
+            .w(px(250.))
             .h_full()
-            .bg(rgb(0x14202b))
+            .flex_shrink_0()
+            .bg(rgb(c::sidebar()))
+            .text_color(gpui::white())
             .p_4()
             .flex()
             .flex_col()
-            .gap_2()
-            .child(div().text_xl().pb_2().child("best-erp"));
+            .gap_1()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .pb_4()
+                    .child(crate::brand::mark(36.))
+                    .child(div().text_xl().child(crate::brand::APP_NAME)),
+            );
 
+        let mut nav = div()
+            .id("nav")
+            .flex_1()
+            .min_h(px(0.))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap_1();
         for (i, m) in self.modules.iter().enumerate() {
             let selected = i == self.selected;
-            sidebar = sidebar.child(
+            nav = nav.child(
                 div()
                     .id(SharedString::from(m.id.clone()))
                     .px_3()
                     .py_2()
-                    .min_h(px(40.))
+                    .min_h(px(42.))
                     .flex()
                     .items_center()
-                    .rounded_md()
-                    .bg(rgb(if selected { c::ACCENT } else { 0x14202b }))
-                    .hover(|s| s.bg(rgb(c::ACCENT_DIM)))
+                    .gap_3()
+                    .rounded_lg()
+                    .bg(if selected {
+                        rgb(c::accent())
+                    } else {
+                        rgb(c::sidebar())
+                    })
+                    .hover(|s| s.bg(rgb(c::sidebar_hover())))
                     .cursor_pointer()
+                    .child(
+                        crate::icons::module_icon(&m.id, 20.).text_color(if selected {
+                            gpui::white()
+                        } else {
+                            gpui::rgba(0xffffffcc).into()
+                        }),
+                    )
                     .child(m.label.clone())
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _e, _w, cx| {
-                            this.selected = i;
-                            this.editor = None;
-                            this.fiscal = None;
-                            this.import = None;
-                            this.till = None;
-                            this.docs = None;
-                            this.form = None;
-                            this.load(cx);
-                            cx.notify();
+                            this.select(i, cx);
                         }),
                     ),
             );
         }
         sidebar = sidebar
-            .child(div().flex_1())
+            .child(nav)
             .child(
                 div()
+                    .pt_2()
+                    .px_2()
                     .text_sm()
-                    .text_color(rgb(c::MUTED))
+                    .text_color(gpui::rgba(0xffffffb3))
                     .child(format!("Connecté : {}", self.session.user.display_name)),
             )
             .child(
-                button("logout", "Se déconnecter", Kind::Secondary).on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|_this, _e, _w, cx| cx.emit(LoggedOut)),
-                ),
+                div()
+                    .id("theme-toggle")
+                    .px_3()
+                    .py_2()
+                    .rounded_lg()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(rgb(c::sidebar_hover())))
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        crate::icons::named(if c::is_dark() { "sun" } else { "moon" }, 18.)
+                            .text_color(gpui::rgba(0xffffffcc)),
+                    )
+                    .child(if c::is_dark() {
+                        "Mode clair"
+                    } else {
+                        "Mode sombre"
+                    })
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|_this, _e, _w, cx| {
+                            c::toggle();
+                            cx.notify();
+                        }),
+                    ),
+            )
+            .child(
+                div()
+                    .id("logout")
+                    .px_3()
+                    .py_2()
+                    .rounded_lg()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(rgb(c::sidebar_hover())))
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(crate::icons::named("logout", 18.).text_color(gpui::rgba(0xffffffcc)))
+                    .child("Se déconnecter")
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|_this, _e, _w, cx| cx.emit(LoggedOut)),
+                    ),
             );
 
         let module_label = self
@@ -383,6 +476,26 @@ impl Render for ShellView {
         if self.docs.is_none() && module_id == "sales" {
             self.docs = Some(cx.new(|cx| DocBrowser::new(self.client.clone(), cx)));
         }
+        if self.dashboard.is_none() && module_id == "home" {
+            let name = self.session.user.display_name.clone();
+            let dash = cx.new(|cx| DashboardView::new(self.client.clone(), name, cx));
+            let sub = cx.subscribe(&dash, |this, _e, s: &Shortcut, cx| match s.0 {
+                Go::NewInvoice => this.open_editor(EditorKind::Invoice, cx),
+                Go::NewClient => {
+                    this.open_form(FormKind::Client, cx);
+                }
+                Go::NewProduct => {
+                    this.open_form(FormKind::Product, cx);
+                }
+                Go::Fiscal => {
+                    if let Some(i) = this.modules.iter().position(|m| m.id == "fiscal") {
+                        this.select(i, cx);
+                    }
+                }
+            });
+            self._subs.push(sub);
+            self.dashboard = Some(dash);
+        }
 
         let page = || {
             div()
@@ -407,6 +520,8 @@ impl Render for ShellView {
             page().child(scroll("editor-scroll").child(editor.clone()))
         } else if let Some(form) = &self.form {
             page().child(scroll("form-scroll").child(form.clone()))
+        } else if let Some(dash) = &self.dashboard {
+            page().child(dash.clone())
         } else if let Some(f) = &self.fiscal {
             page().child(f.clone())
         } else if let Some(t) = &self.till {
@@ -483,8 +598,8 @@ impl Render for ShellView {
         div()
             .size_full()
             .flex()
-            .bg(rgb(c::BG))
-            .text_color(rgb(c::TEXT))
+            .bg(rgb(c::bg()))
+            .text_color(rgb(c::text()))
             .child(sidebar)
             .child(content)
     }

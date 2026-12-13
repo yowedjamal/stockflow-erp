@@ -198,7 +198,7 @@ impl Render for TillView {
         let mut panel = card().child(
             div()
                 .text_xl()
-                .text_color(rgb(if open { c::OK } else { c::MUTED }))
+                .text_color(rgb(if open { c::ok() } else { c::muted() }))
                 .child(match &self.session {
                     Some((_, opened)) => format!(
                         "La caisse est ouverte depuis le {}",
@@ -244,7 +244,7 @@ impl Render for TillView {
             panel = panel.child(
                 div()
                     .text_lg()
-                    .text_color(rgb(c::OK))
+                    .text_color(rgb(c::ok()))
                     .child(self.gap_report.clone()),
             );
         }

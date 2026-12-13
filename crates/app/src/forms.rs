@@ -57,14 +57,19 @@ impl CreateForm {
             )
         });
         let extra1 = cx.new(|cx| {
-            TextInput::new(
+            let t = TextInput::new(
                 if is_client {
                     "13 chiffres (facultatif)"
                 } else {
                     "ex. RIZ-25"
                 },
                 cx,
-            )
+            );
+            if is_client {
+                t.digits(13)
+            } else {
+                t
+            }
         });
         let extra2 = cx.new(|cx| {
             let t = TextInput::new(
@@ -319,6 +324,6 @@ impl Render for CreateForm {
                 ),
         )
         .child(status_line(&self.status))
-        .text_color(rgb(c::TEXT))
+        .text_color(rgb(c::text()))
     }
 }

@@ -8,24 +8,73 @@ use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
+/// Theme palette. Colors are functions so the whole UI follows the light/dark
+/// switch; the choice is saved per Windows user.
 pub mod c {
-    pub const BG: u32 = 0x0f141a;
-    pub const PANEL: u32 = 0x161d26;
-    pub const ROW_A: u32 = 0x141a22;
-    pub const ROW_B: u32 = 0x10151c;
-    pub const HEAD: u32 = 0x1f2833;
-    pub const FIELD: u32 = 0x1c2128;
-    pub const BORDER: u32 = 0x3a424c;
-    pub const TEXT: u32 = 0xf0f3f6;
-    pub const MUTED: u32 = 0x9aa4af;
-    pub const ACCENT: u32 = 0x2f81f7;
-    pub const ACCENT_DIM: u32 = 0x1f4f99;
-    pub const OK: u32 = 0x3fb950;
-    pub const DANGER: u32 = 0xf85149;
-    pub const DANGER_BG: u32 = 0x7a2220;
-    pub const SECONDARY: u32 = 0x30363d;
-}
+    use std::sync::atomic::{AtomicBool, Ordering};
 
+    static DARK: AtomicBool = AtomicBool::new(false);
+
+    pub fn is_dark() -> bool {
+        DARK.load(Ordering::Relaxed)
+    }
+
+    fn pref_path() -> Option<std::path::PathBuf> {
+        let base = std::env::var_os("APPDATA")?;
+        Some(
+            std::path::Path::new(&base)
+                .join("best-erp")
+                .join("theme.txt"),
+        )
+    }
+
+    pub fn load_pref() {
+        if let Some(p) = pref_path() {
+            if let Ok(s) = std::fs::read_to_string(p) {
+                DARK.store(s.trim() == "dark", Ordering::Relaxed);
+            }
+        }
+    }
+
+    pub fn toggle() {
+        let d = !is_dark();
+        DARK.store(d, Ordering::Relaxed);
+        if let Some(p) = pref_path() {
+            if let Some(dir) = p.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(p, if d { "dark" } else { "light" });
+        }
+    }
+
+    macro_rules! palette {
+        ($($name:ident: $light:expr, $dark:expr;)*) => {
+            $(pub fn $name() -> u32 { if is_dark() { $dark } else { $light } })*
+        };
+    }
+
+    palette! {
+        bg:          0xf3f5fa, 0x0b1220;
+        panel:       0xffffff, 0x111a2b;
+        row_a:       0xffffff, 0x0f1828;
+        row_b:       0xf6f8fc, 0x0c1422;
+        head:        0xe8edf7, 0x16223a;
+        field:       0xffffff, 0x0f1a2e;
+        border:      0xd3dbea, 0x24324d;
+        text:        0x0f172a, 0xe8eefc;
+        muted:       0x5b6b86, 0x8fa0bf;
+        accent:      0x2563eb, 0x3b82f6;
+        accent_dim:  0xdbe6ff, 0x1e3a6e;
+        accent_soft: 0xeaf1ff, 0x14264a;
+        sidebar:     0x0f2557, 0x080d19;
+        sidebar_hover: 0x1c3a85, 0x14203a;
+        ok:          0x059669, 0x34d399;
+        danger:      0xdc2626, 0xf87171;
+        danger_bg:   0xdc2626, 0x991b1b;
+        secondary:   0xe4e9f4, 0x1b2740;
+        warn:        0xd97706, 0xfbbf24;
+    }
+}
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
     Primary,
@@ -36,9 +85,9 @@ pub enum Kind {
 /// Big, obvious button (min 40px tall). Caller adds `.on_mouse_down(..)`.
 pub fn button(id: impl Into<ElementId>, label: impl IntoElement, kind: Kind) -> Stateful<Div> {
     let bg = match kind {
-        Kind::Primary => c::ACCENT,
-        Kind::Secondary => c::SECONDARY,
-        Kind::Danger => c::DANGER_BG,
+        Kind::Primary => c::accent(),
+        Kind::Secondary => c::secondary(),
+        Kind::Danger => c::danger_bg(),
     };
     div()
         .id(id)
@@ -50,9 +99,13 @@ pub fn button(id: impl Into<ElementId>, label: impl IntoElement, kind: Kind) -> 
         .justify_center()
         .rounded_md()
         .bg(rgb(bg))
-        .text_color(rgb(c::TEXT))
+        .text_color(if kind == Kind::Secondary {
+            rgb(c::text())
+        } else {
+            rgb(0xffffff)
+        })
         .cursor_pointer()
-        .hover(|s| s.opacity(0.85))
+        .hover(|s| s.opacity(0.88))
         .child(label)
 }
 
@@ -65,7 +118,7 @@ pub fn field(label: &str, hint: Option<&str>, input: impl IntoElement) -> Div {
         .child(
             div()
                 .text_sm()
-                .text_color(rgb(c::TEXT))
+                .text_color(rgb(c::text()))
                 .child(label.to_string()),
         )
         .child(input);
@@ -73,7 +126,7 @@ pub fn field(label: &str, hint: Option<&str>, input: impl IntoElement) -> Div {
         d = d.child(
             div()
                 .text_xs()
-                .text_color(rgb(c::MUTED))
+                .text_color(rgb(c::muted()))
                 .child(h.to_string()),
         );
     }
@@ -87,7 +140,7 @@ pub fn title(text: &str, sub: Option<&str>) -> Div {
         .gap_1()
         .child(div().text_2xl().child(text.to_string()));
     if let Some(s) = sub {
-        d = d.child(div().text_color(rgb(c::MUTED)).child(s.to_string()));
+        d = d.child(div().text_color(rgb(c::muted())).child(s.to_string()));
     }
     d
 }
@@ -95,11 +148,11 @@ pub fn title(text: &str, sub: Option<&str>) -> Div {
 /// Status line: red for "⚠", green for "✓", muted otherwise.
 pub fn status_line(text: &str) -> Div {
     let col = if text.starts_with('⚠') {
-        c::DANGER
+        c::danger()
     } else if text.starts_with('✓') {
-        c::OK
+        c::ok()
     } else {
-        c::MUTED
+        c::muted()
     };
     div().text_color(rgb(col)).child(text.to_string())
 }
@@ -111,9 +164,9 @@ pub fn card() -> Div {
         .gap_3()
         .p_4()
         .rounded_lg()
-        .bg(rgb(c::PANEL))
+        .bg(rgb(c::panel()))
         .border_1()
-        .border_color(rgb(c::BORDER))
+        .border_color(rgb(c::border()))
 }
 
 fn group(n: i128) -> String {

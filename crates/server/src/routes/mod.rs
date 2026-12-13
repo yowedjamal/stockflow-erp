@@ -1,5 +1,6 @@
 mod clients;
 mod company;
+mod dashboard;
 mod deliveries;
 mod fiscal;
 mod import;
@@ -25,6 +26,7 @@ use crate::state::AppState;
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
         .route("/health", get(meta::health))
+        .route("/dashboard", get(dashboard::get))
         .route("/modules", get(meta::modules))
         .route("/auth/login", post(auth::login))
         .route("/auth/me", get(auth::me))

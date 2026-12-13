@@ -100,13 +100,13 @@ impl Render for Combo {
             .justify_between()
             .items_center()
             .rounded_md()
-            .bg(rgb(c::FIELD))
+            .bg(rgb(c::field()))
             .border_1()
-            .border_color(rgb(if self.open { c::ACCENT } else { c::BORDER }))
-            .text_color(rgb(if has { c::TEXT } else { c::MUTED }))
+            .border_color(rgb(if self.open { c::accent() } else { c::border() }))
+            .text_color(rgb(if has { c::text() } else { c::muted() }))
             .cursor_pointer()
             .child(div().overflow_hidden().child(label))
-            .child(div().text_color(rgb(c::MUTED)).child("▾"))
+            .child(div().text_color(rgb(c::muted())).child("▾"))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _e, window, cx| {
@@ -132,16 +132,16 @@ impl Render for Combo {
                 .gap_1()
                 .p_2()
                 .rounded_md()
-                .bg(rgb(c::PANEL))
+                .bg(rgb(c::panel()))
                 .border_1()
-                .border_color(rgb(c::ACCENT))
+                .border_color(rgb(c::accent()))
                 .occlude()
                 .child(self.filter.clone());
             if m.is_empty() {
                 list = list.child(
                     div()
                         .p_2()
-                        .text_color(rgb(c::MUTED))
+                        .text_color(rgb(c::muted()))
                         .child("Aucun résultat. Essayez un autre mot."),
                 );
             }
@@ -153,7 +153,7 @@ impl Render for Combo {
                         .py_2()
                         .rounded_md()
                         .cursor_pointer()
-                        .hover(|s| s.bg(rgb(c::ACCENT_DIM)))
+                        .hover(|s| s.bg(rgb(c::accent_dim())))
                         .child(self.items[i].clone())
                         .on_mouse_down(
                             MouseButton::Left,
@@ -162,16 +162,12 @@ impl Render for Combo {
                 );
             }
             if m.len() > MAX_SHOWN {
-                list = list.child(
-                    div()
-                        .px_3()
-                        .text_xs()
-                        .text_color(rgb(c::MUTED))
-                        .child(format!(
-                            "{} autres résultats — tapez plus de lettres pour préciser",
-                            m.len() - MAX_SHOWN
-                        )),
-                );
+                list = list.child(div().px_3().text_xs().text_color(rgb(c::muted())).child(
+                    format!(
+                        "{} autres résultats — tapez plus de lettres pour préciser",
+                        m.len() - MAX_SHOWN
+                    ),
+                ));
             }
             root = root.child(deferred(list).with_priority(1));
         }

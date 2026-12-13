@@ -339,11 +339,11 @@ fn total_row(label: &str, value: String, strong: bool) -> gpui::Div {
         .gap_8()
         .child(
             div()
-                .text_color(rgb(if strong { c::TEXT } else { c::MUTED }))
+                .text_color(rgb(if strong { c::text() } else { c::muted() }))
                 .child(label.to_string()),
         )
         .child(if strong {
-            div().text_xl().text_color(rgb(c::OK)).child(value)
+            div().text_xl().text_color(rgb(c::ok())).child(value)
         } else {
             div().child(value)
         })
@@ -359,7 +359,7 @@ impl Render for InvoiceEditor {
             .gap_2()
             .px_2()
             .text_sm()
-            .text_color(rgb(c::MUTED));
+            .text_color(rgb(c::muted()));
         head = head
             .child(div().w(px(340.)).child("Produit"))
             .child(div().w(px(80.)).child("Quantité"))
@@ -376,7 +376,7 @@ impl Render for InvoiceEditor {
                 .items_center()
                 .p_2()
                 .rounded_md()
-                .bg(rgb(c::ROW_A))
+                .bg(rgb(c::row_a()))
                 .child(div().w(px(340.)).child(row.combo.clone()))
                 .child(div().w(px(80.)).child(row.qty_input.clone()))
                 .child(div().w(px(130.)).child(row.price_input.clone()))
@@ -385,7 +385,7 @@ impl Render for InvoiceEditor {
                     div()
                         .w(px(130.))
                         .text_sm()
-                        .text_color(rgb(c::MUTED))
+                        .text_color(rgb(c::muted()))
                         .child(tax_label(row.tax_group)),
                 )
                 .child(

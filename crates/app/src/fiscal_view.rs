@@ -2,7 +2,7 @@
 //! auto-declaration download. Replaces the legacy ParametreMCF window.
 
 use gpui::{
-    div, px, rgb, white, AppContext, AsyncApp, Context, Entity, InteractiveElement, IntoElement,
+    div, px, rgb, AppContext, AsyncApp, Context, Entity, InteractiveElement, IntoElement,
     MouseButton, ParentElement, Render, Styled, WeakEntity, Window,
 };
 use serde_json::{json, Value};
@@ -18,6 +18,7 @@ pub struct FiscalView {
     token_input: Entity<TextInput>,
     enabled: bool,
     auto_normalize: bool,
+    embedded: bool,
     status: String,
     emcf_status: String,
     tests: Vec<(i64, String, String, String)>, // n°, type, status, code
@@ -35,8 +36,16 @@ fn btn(
         .px_3()
         .py_1p5()
         .rounded_md()
-        .bg(if active { rgb(0x2f81f7) } else { rgb(0x30363d) })
-        .text_color(white())
+        .bg(if active {
+            rgb(crate::ui::c::accent())
+        } else {
+            rgb(crate::ui::c::secondary())
+        })
+        .text_color(rgb(if active {
+            0xffffff
+        } else {
+            crate::ui::c::text()
+        }))
         .cursor_pointer()
         .child(label.into())
         .on_mouse_down(
@@ -46,15 +55,21 @@ fn btn(
 }
 
 impl FiscalView {
+    pub fn embedded(mut self) -> Self {
+        self.embedded = true;
+        self
+    }
+
     pub fn new(client: Client, cx: &mut Context<Self>) -> Self {
         let mut view = FiscalView {
             client,
-            ifu_input: cx.new(|cx| TextInput::new("13 chiffres", cx)),
+            ifu_input: cx.new(|cx| TextInput::new("13 chiffres", cx).digits(13)),
             endpoint_input: cx.new(|cx| TextInput::new("https://api.impots.bj/sygmef-emcf", cx)),
             token_input: cx
                 .new(|cx| TextInput::new("Collez ici la clé reçue de la DGI", cx).masked(true)),
             enabled: false,
             auto_normalize: false,
+            embedded: false,
             status: "Chargement…".into(),
             emcf_status: String::new(),
             tests: Vec::new(),
@@ -226,9 +241,9 @@ impl Render for FiscalView {
         let mut tests_col = div().flex().flex_col().gap_1();
         for (n, typ, st, code) in &self.tests {
             let color = match st.as_str() {
-                "done" => rgb(0x3fb950),
-                "failed" => rgb(0xf85149),
-                _ => rgb(0x9aa4af),
+                "done" => rgb(crate::ui::c::ok()),
+                "failed" => rgb(crate::ui::c::danger()),
+                _ => rgb(crate::ui::c::muted()),
             };
             let st_fr = match st.as_str() {
                 "done" => "Réussi",
@@ -252,7 +267,7 @@ impl Render for FiscalView {
             .flex()
             .flex_col()
             .gap_4()
-            .child(title("Fiscalité — factures certifiées DGI", Some("Obligatoire pour émettre des factures légales au Bénin. Gratuit, sans licence.")))
+            .children((!self.embedded).then(|| title("Fiscalité — factures certifiées DGI", Some("Obligatoire pour émettre des factures légales au Bénin. Gratuit, sans licence."))))
             .child(
                 div()
                     .flex()
@@ -260,7 +275,7 @@ impl Render for FiscalView {
                     .gap_2()
                     .p_4()
                     .rounded_md()
-                    .bg(rgb(0x141a22))
+                    .bg(rgb(crate::ui::c::row_a()))
                     .child(div().w(px(480.)).child(field(
                         "IFU de l'entreprise",
                         Some("13 chiffres, identique à celui de votre fiche entreprise"),
@@ -297,7 +312,7 @@ impl Render for FiscalView {
                             .child(btn("fiscal-probe", "Vérifier ma clé d'accès", false, cx, |this, cx| this.probe(cx))),
                     )
                     .child(status_line(&self.status))
-                    .child(div().text_color(rgb(0x3fb950)).child(self.emcf_status.clone())),
+                    .child(div().text_color(rgb(crate::ui::c::ok())).child(self.emcf_status.clone())),
             )
             .child(
                 div()

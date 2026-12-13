@@ -54,7 +54,7 @@ pub async fn sales_by_client(
     auth.require(Module::Reports, Permission::Read)?;
     let (from, to) = bounds(&q);
     let rows = sqlx::query(
-        "SELECT c.code, c.name, COUNT(i.id) AS invoices,
+        "SELECT c.number AS code, c.name, COUNT(i.id) AS invoices,
                 CAST(SUM(i.total_ht) AS TEXT) AS total_ht,
                 CAST(SUM(i.net_a_payer) AS TEXT) AS net_a_payer
          FROM invoices i JOIN clients c ON c.id = i.client_id
@@ -80,14 +80,15 @@ pub async fn sales_by_product(
     auth.require(Module::Reports, Permission::Read)?;
     let (from, to) = bounds(&q);
     let rows = sqlx::query(
-        "SELECT l.label, CAST(SUM(l.quantity * l.unit_price * (1 - l.discount)) AS TEXT) AS total_ht,
+        "SELECT l.label, CAST(SUM(l.quantity * l.unit_price - l.discount) AS TEXT) AS total_ht,
                 CAST(SUM(l.quantity) AS TEXT) AS qty
          FROM invoice_lines l
          JOIN invoices i ON i.id = l.invoice_id
          WHERE i.status != 'voided' AND i.is_credit_note = 0 AND i.date >= ?1 AND i.date <= ?2
          GROUP BY l.label ORDER BY qty DESC",
     )
-    .bind(from).bind(to)
+    .bind(from)
+    .bind(to)
     .fetch_all(&state.pool)
     .await
     .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
@@ -103,12 +104,12 @@ pub async fn stock_state(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     auth.require(Module::Reports, Permission::Read)?;
     let rows = sqlx::query(
-        "SELECT p.reference, p.name, p.unit,
+        "SELECT p.reference, p.name,
                 CAST(sl.physical AS TEXT) AS physical,
                 CAST(sl.reserved AS TEXT) AS reserved,
                 CAST(sl.physical - sl.reserved AS TEXT) AS available,
-                CAST(sl.physical * p.cost_price AS TEXT) AS stock_value,
-                CASE WHEN sl.physical <= p.alert_threshold THEN 1 ELSE 0 END AS alert
+                CAST(sl.physical * p.purchase_price AS TEXT) AS stock_value,
+                CASE WHEN sl.physical <= p.reorder_level THEN 1 ELSE 0 END AS alert
          FROM stock_levels sl JOIN products p ON p.id = sl.product_id
          ORDER BY p.name",
     )
@@ -129,11 +130,11 @@ pub async fn stock_journal(
     auth.require(Module::Reports, Permission::Read)?;
     let (from, to) = bounds(&q);
     let rows = sqlx::query(
-        "SELECT m.recorded_at, m.kind, p.reference, p.name,
+        "SELECT m.at, m.kind, p.reference, p.name,
                 CAST(m.quantity AS TEXT) AS quantity, m.document_type, m.document_id
          FROM stock_movements m JOIN products p ON p.id = m.product_id
-         WHERE date(m.recorded_at) >= ?1 AND date(m.recorded_at) <= ?2
-         ORDER BY m.recorded_at",
+         WHERE date(m.at) >= ?1 AND date(m.at) <= ?2
+         ORDER BY m.at",
     )
     .bind(from)
     .bind(to)
@@ -152,7 +153,7 @@ pub async fn client_balances(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     auth.require(Module::Reports, Permission::Read)?;
     let rows = sqlx::query(
-        "SELECT c.code, c.name,
+        "SELECT c.number AS code, c.name,
                 CAST(SUM(i.net_a_payer) AS TEXT) AS invoiced,
                 CAST(COALESCE((SELECT SUM(p.amount) FROM payments p JOIN invoices j ON j.id=p.invoice_id
                                WHERE j.client_id=c.id AND p.voided_at IS NULL),0) AS TEXT) AS paid,

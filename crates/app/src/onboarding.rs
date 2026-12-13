@@ -3,27 +3,22 @@
 //! `company.ifu` is still empty.
 
 use gpui::{
-    div, px, rgb, AppContext, AsyncApp, Context, Element, Entity, EventEmitter, InteractiveElement,
-    IntoElement, MouseButton, ParentElement, Render, StatefulInteractiveElement, Styled,
-    WeakEntity, Window,
+    div, linear_color_stop, linear_gradient, px, rgb, rgba, AppContext, AsyncApp, Context, Element,
+    Entity, EventEmitter, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
+    StatefulInteractiveElement, Styled, WeakEntity, Window,
 };
 use serde_json::json;
 
 use crate::api::Client;
+use crate::brand;
 use crate::fiscal_view::FiscalView;
 use crate::import_view::ImportView;
 use crate::input::TextInput;
-use crate::ui::{button, c, field, status_line, title, Kind};
+use crate::ui::{button, c, field, status_line, Kind};
 use best_domain::Session;
 
 /// Emitted when the wizard completes — AppView swaps in the shell.
 pub struct OnboardingDone;
-
-const STEPS: [&str; 3] = [
-    "1 · Votre entreprise",
-    "2 · Reprendre vos données",
-    "3 · Enregistrement DGI (e-MCeF)",
-];
 
 pub struct OnboardingView {
     client: Client,
@@ -51,7 +46,7 @@ impl OnboardingView {
             client,
             step: 0,
             f_name: cx.new(|cx| TextInput::new("ex. Ets Mensah et Fils", cx)),
-            f_ifu: cx.new(|cx| TextInput::new("13 chiffres", cx).numeric(true)),
+            f_ifu: cx.new(|cx| TextInput::new("13 chiffres", cx).digits(13)),
             f_rccm: cx.new(|cx| TextInput::new("ex. RB/COT/21 B 1234", cx)),
             f_regime: cx.new(|cx| TextInput::new("", cx)),
             f_city: cx.new(|cx| TextInput::new("ex. Cotonou", cx)),
@@ -135,7 +130,7 @@ impl OnboardingView {
                     match r {
                         Ok(_) => {
                             this.step = 1;
-                            this.status = "Fiche enregistrée — passez à l'import".into();
+                            this.status = String::new();
                         }
                         Err(e) => this.status = crate::ui::friendly_error(&e),
                     }
@@ -154,48 +149,128 @@ impl OnboardingView {
 
 impl EventEmitter<OnboardingDone> for OnboardingView {}
 
-impl Render for OnboardingView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut steps = div().flex().gap_3();
-        for (i, label) in STEPS.iter().enumerate() {
-            let (bg, fg) = if i == self.step {
-                (c::ACCENT, c::TEXT)
-            } else if i < self.step {
-                (c::SECONDARY, c::OK)
-            } else {
-                (c::SECONDARY, c::MUTED)
-            };
-            steps = steps.child(
+const STEP_INFO: [(&str, &str); 3] = [
+    ("Votre entreprise", "Les informations de vos factures"),
+    ("Vos données", "Reprendre un ancien logiciel"),
+    ("Facturation légale", "Certification DGI (e-MCeF)"),
+];
+
+impl OnboardingView {
+    fn go(&mut self, step: usize, cx: &mut Context<Self>) {
+        self.step = step;
+        self.status = String::new();
+        cx.notify();
+    }
+
+    fn rail(&self) -> gpui::Div {
+        let mut rail = div()
+            .w(px(340.))
+            .h_full()
+            .flex_shrink_0()
+            .p_8()
+            .flex()
+            .flex_col()
+            .gap_8()
+            .bg(linear_gradient(
+                160.,
+                linear_color_stop(rgb(0x2563eb), 0.),
+                linear_color_stop(rgb(0x0b1b52), 1.),
+            ))
+            .text_color(gpui::white())
+            .child(
                 div()
-                    .px_4()
-                    .py_2()
-                    .rounded_md()
-                    .bg(rgb(bg))
-                    .text_color(rgb(fg))
-                    .child(if i < self.step {
-                        format!("✓ {label}")
-                    } else {
-                        label.to_string()
-                    }),
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(brand::mark_inverse(48.))
+                    .child(div().text_2xl().child(brand::APP_NAME)),
+            )
+            .child(
+                div()
+                    .text_xl()
+                    .child("Configurons votre espace en quelques minutes."),
+            );
+        let mut steps = div().flex().flex_col();
+        for (i, (name, sub)) in STEP_INFO.iter().enumerate() {
+            let done = i < self.step;
+            let current = i == self.step;
+            let circle = div()
+                .w(px(34.))
+                .h(px(34.))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .flex_shrink_0()
+                .bg(if done || current {
+                    gpui::white()
+                } else {
+                    rgba(0xffffff2e).into()
+                })
+                .text_color(if done || current {
+                    rgb(0x1d4ed8)
+                } else {
+                    rgba(0xffffffcc)
+                })
+                .child(if done {
+                    "✓".to_string()
+                } else {
+                    (i + 1).to_string()
+                });
+            let mut left = div().flex().flex_col().items_center().child(circle);
+            if i + 1 < STEP_INFO.len() {
+                left = left.child(div().w(px(2.)).h(px(34.)).my_1().bg(if done {
+                    gpui::white()
+                } else {
+                    rgba(0xffffff40).into()
+                }));
+            }
+            steps = steps.child(
+                div().flex().gap_4().child(left).child(
+                    div()
+                        .pt_1()
+                        .child(
+                            div()
+                                .text_color(if current || done {
+                                    gpui::white()
+                                } else {
+                                    rgba(0xffffffb3).into()
+                                })
+                                .child(name.to_string()),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(rgba(0xffffffa6))
+                                .child(sub.to_string()),
+                        ),
+                ),
             );
         }
+        rail = rail.child(steps).child(div().flex_1()).child(
+            div()
+                .text_sm()
+                .text_color(rgba(0xffffff99))
+                .child(brand::TAGLINE),
+        );
+        rail
+    }
+}
 
-        let nav_back = |step: usize, cx: &mut Context<Self>| {
-            button("ob-back", "← Retour", Kind::Secondary).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _e, _w, cx| {
-                    this.step = step;
-                    this.status = String::new();
-                    cx.notify();
-                }),
-            )
+impl Render for OnboardingView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let optional = self.step > 0;
+        let (heading, sub) = match self.step {
+            0 => ("Parlons de votre entreprise", "Ces informations apparaîtront sur vos factures. Les champs marqués * sont obligatoires."),
+            1 => ("Reprendre vos données", "Vous utilisiez déjà un autre logiciel ? Récupérez vos clients et produits en quelques clics."),
+            _ => ("Facturation légale", "Rend vos factures conformes auprès de la DGI. Vous pourrez le faire plus tard depuis le menu « Fiscalité »."),
         };
 
-        let content = match self.step {
+        let body: gpui::AnyElement = match self.step {
             0 => {
                 let regimes = ["Réel normal", "Réel simplifié", "TPS"];
                 let current = self.f_regime.read(cx).text.clone();
-                let mut chips = div().flex().gap_2();
+                let mut chips = div().flex().flex_wrap().gap_2();
                 for (i, r) in regimes.iter().enumerate() {
                     let sel = current == *r;
                     chips = chips.child(
@@ -217,7 +292,7 @@ impl Render for OnboardingView {
                     );
                 }
                 let col =
-                    |a: Vec<gpui::Div>| div().flex().flex_col().gap_3().w(px(380.)).children(a);
+                    |a: Vec<gpui::Div>| div().flex().flex_col().gap_3().w(px(340.)).children(a);
                 let left = col(vec![
                     field("Nom de l'entreprise *", None, self.f_name.clone()),
                     field(
@@ -227,7 +302,7 @@ impl Render for OnboardingView {
                     ),
                     field(
                         "RCCM",
-                        Some("Numéro du registre du commerce (facultatif)"),
+                        Some("Registre du commerce (facultatif)"),
                         self.f_rccm.clone(),
                     ),
                     field(
@@ -245,110 +320,138 @@ impl Render for OnboardingView {
                     field("Téléphone", None, self.f_phone.clone()),
                     field("Email", None, self.f_email.clone()),
                 ]);
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .size_full()
-                    .child(
-                        div()
-                            .id("ob-co")
-                            .flex_1()
-                            .min_h(px(0.))
-                            .overflow_y_scroll()
-                            .flex()
-                            .flex_col()
-                            .gap_4()
-                            .child(div().text_color(rgb(c::MUTED)).child(
-                                "Ces informations apparaîtront sur vos factures. Les champs marqués * sont obligatoires.",
-                            ))
-                            .child(div().flex().gap_8().child(left).child(right)),
-                    )
-                    .child(
-                        button("ob-save-co", "Enregistrer et continuer →", Kind::Primary)
-                            .w(px(280.))
-                            .flex_shrink_0()
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _e, _w, cx| this.save_company(cx)),
-                            ),
-                    )
-                    .into_any()
+                div().flex().gap_8().child(left).child(right).into_any()
             }
             1 => {
                 if self.import_view.is_none() {
-                    self.import_view = Some(cx.new(|cx| ImportView::new(self.client.clone(), cx)));
+                    self.import_view =
+                        Some(cx.new(|cx| ImportView::new(self.client.clone(), cx).embedded()));
                 }
                 div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .flex_1()
-                    .overflow_hidden()
-                    .child(div().text_color(rgb(c::MUTED)).child(
-                        "Vous utilisiez déjà un autre logiciel ? Reprenez vos clients et produits en quelques clics. Sinon, passez à l'étape suivante.",
-                    ))
+                    .size_full()
                     .child(self.import_view.as_ref().unwrap().clone())
-                    .child(
-                        div()
-                            .flex()
-                            .gap_3()
-                            .child(nav_back(0, cx))
-                            .child(
-                                button("ob-next-2", "Continuer →", Kind::Primary).on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|this, _e, _w, cx| {
-                                        this.step = 2;
-                                        this.status = String::new();
-                                        cx.notify();
-                                    }),
-                                ),
-                            ),
-                    )
                     .into_any()
             }
             _ => {
                 if self.fiscal_view.is_none() {
-                    self.fiscal_view = Some(cx.new(|cx| FiscalView::new(self.client.clone(), cx)));
+                    self.fiscal_view =
+                        Some(cx.new(|cx| FiscalView::new(self.client.clone(), cx).embedded()));
                 }
                 div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .flex_1()
-                    .overflow_hidden()
-                    .child(div().text_color(rgb(c::MUTED)).child(
-                        "Cette étape rend vos factures légales auprès de la DGI. Vous pouvez la faire plus tard depuis le menu « Fiscalité ».",
-                    ))
+                    .size_full()
                     .child(self.fiscal_view.as_ref().unwrap().clone())
-                    .child(
-                        div()
-                            .flex()
-                            .gap_3()
-                            .child(nav_back(1, cx))
-                            .child(
-                                button("ob-finish", "Terminer l'installation ✓", Kind::Primary)
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(|this, _e, _w, cx| this.finish(cx)),
-                                    ),
-                            ),
-                    )
                     .into_any()
             }
         };
 
+        let mut footer = div().flex().items_center().gap_3();
+        if self.step > 0 {
+            let back = self.step - 1;
+            footer = footer.child(
+                button("ob-back", "← Retour", Kind::Secondary).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _e, _w, cx| this.go(back, cx)),
+                ),
+            );
+        }
+        footer = match self.step {
+            0 => footer.child(
+                button("ob-save-co", "Enregistrer et continuer  →", Kind::Primary).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _e, _w, cx| this.save_company(cx)),
+                ),
+            ),
+            1 => footer
+                .child(
+                    button("ob-skip-1", "Passer cette étape", Kind::Secondary).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _e, _w, cx| this.go(2, cx)),
+                    ),
+                )
+                .child(
+                    button("ob-next-1", "Continuer  →", Kind::Primary).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _e, _w, cx| this.go(2, cx)),
+                    ),
+                ),
+            _ => footer
+                .child(
+                    button("ob-later", "Plus tard", Kind::Secondary).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _e, _w, cx| this.finish(cx)),
+                    ),
+                )
+                .child(
+                    button("ob-finish", "Terminer  ✓", Kind::Primary).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _e, _w, cx| this.finish(cx)),
+                    ),
+                ),
+        };
+        footer = footer.child(
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .child(status_line(&self.status)),
+        );
+
+        let mut head = div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .child(div().text_3xl().child(heading));
+        if optional {
+            head = head.child(
+                div()
+                    .px_3()
+                    .py_1()
+                    .rounded_full()
+                    .bg(rgb(c::accent_dim()))
+                    .text_color(rgb(c::accent()))
+                    .text_sm()
+                    .child("Facultatif"),
+            );
+        }
+
         div()
             .size_full()
-            .p_8()
             .flex()
-            .flex_col()
-            .gap_5()
-            .bg(rgb(c::BG))
-            .text_color(rgb(c::TEXT))
-            .child(title("Bienvenue dans best-erp", Some("Quelques minutes pour tout préparer. Vous pourrez modifier ces informations plus tard.")))
-            .child(steps)
-            .child(div().flex_1().min_h(px(0.)).overflow_hidden().child(content))
-            .child(status_line(&self.status))
+            .bg(rgb(c::bg()))
+            .text_color(rgb(c::text()))
+            .child(self.rail())
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .gap_5()
+                    .px_10()
+                    .py_8()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(head)
+                            .child(div().text_color(rgb(c::muted())).child(sub)),
+                    )
+                    .child(
+                        div()
+                            .id("ob-scroll")
+                            .flex_1()
+                            .min_h(px(0.))
+                            .overflow_y_scroll()
+                            .child(body),
+                    )
+                    .child(
+                        div()
+                            .pt_4()
+                            .border_t_1()
+                            .border_color(rgb(c::border()))
+                            .child(footer),
+                    ),
+            )
     }
 }

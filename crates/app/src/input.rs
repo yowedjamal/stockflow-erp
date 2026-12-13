@@ -21,6 +21,8 @@ pub struct TextInput {
     placeholder: String,
     masked: bool,
     numeric: bool,
+    digits_only: bool,
+    max_len: Option<usize>,
     select_all: bool,
     pub focus: FocusHandle,
 }
@@ -32,6 +34,8 @@ impl TextInput {
             placeholder: placeholder.to_string(),
             masked: false,
             numeric: false,
+            digits_only: false,
+            max_len: None,
             select_all: false,
             focus: cx.focus_handle().tab_stop(true),
         }
@@ -47,6 +51,13 @@ impl TextInput {
         self
     }
 
+    /// Only 0-9 accepted, at most max characters (IFU, phone numbers...).
+    pub fn digits(mut self, max: usize) -> Self {
+        self.digits_only = true;
+        self.max_len = Some(max);
+        self
+    }
+
     pub fn set_text(&mut self, s: impl Into<String>, cx: &mut Context<Self>) {
         self.text = s.into();
         self.select_all = false;
@@ -54,6 +65,10 @@ impl TextInput {
     }
 
     fn accepts(&self, c: char) -> bool {
+        if self.digits_only {
+            return c.is_ascii_digit()
+                && self.max_len.is_none_or(|m| self.text.chars().count() < m);
+        }
         !c.is_control() && (!self.numeric || c.is_ascii_digit() || ".-".contains(c))
     }
 
@@ -145,10 +160,10 @@ impl Render for TextInput {
             .px_3()
             .py_2()
             .rounded_md()
-            .bg(rgb(c::FIELD))
+            .bg(rgb(c::field()))
             .border_1()
-            .border_color(rgb(if focused { c::ACCENT } else { c::BORDER }))
-            .text_color(rgb(if empty { c::MUTED } else { c::TEXT }))
+            .border_color(rgb(if focused { c::accent() } else { c::border() }))
+            .text_color(rgb(if empty { c::muted() } else { c::text() }))
             .cursor_text()
             .on_mouse_down(
                 MouseButton::Left,
@@ -158,7 +173,7 @@ impl Render for TextInput {
             )
             .on_key_down(cx.listener(|this, ev, w, cx| this.handle_key(ev, w, cx)))
             .child(if self.select_all && !empty {
-                div().bg(rgb(c::ACCENT_DIM)).child(shown)
+                div().bg(rgb(c::accent_dim())).child(shown)
             } else {
                 div().child(shown)
             })

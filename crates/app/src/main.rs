@@ -5,10 +5,13 @@ use gpui::{
 };
 
 mod api;
+mod brand;
 mod combo;
+mod dashboard_view;
 mod doc_browser;
 mod fiscal_view;
 mod forms;
+mod icons;
 mod import_view;
 mod input;
 mod invoice;
@@ -95,8 +98,8 @@ impl Render for AppView {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let mut root = div()
             .size_full()
-            .bg(rgb(ui::c::BG))
-            .text_color(rgb(ui::c::TEXT))
+            .bg(rgb(ui::c::bg()))
+            .text_color(rgb(ui::c::text()))
             .text_size(px(16.));
         if let Some(shell) = &self.shell {
             root = root.child(shell.clone());
@@ -110,20 +113,23 @@ impl Render for AppView {
 }
 
 fn main() {
-    Application::new().run(|cx: &mut App| {
-        let bounds = Bounds::centered(None, Size::new(px(1100.), px(700.)), cx);
-        cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("best-erp".into()),
+    ui::c::load_pref();
+    Application::new()
+        .with_assets(icons::Assets)
+        .run(|cx: &mut App| {
+            let bounds = Bounds::centered(None, Size::new(px(1100.), px(700.)), cx);
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    titlebar: Some(TitlebarOptions {
+                        title: Some(brand::APP_NAME.into()),
+                        ..Default::default()
+                    }),
                     ..Default::default()
-                }),
-                ..Default::default()
-            },
-            |_, cx| cx.new(AppView::new),
-        )
-        .unwrap();
-        cx.activate(true);
-    });
+                },
+                |_, cx| cx.new(AppView::new),
+            )
+            .unwrap();
+            cx.activate(true);
+        });
 }

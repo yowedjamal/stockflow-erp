@@ -307,9 +307,9 @@ impl Render for DocBrowser {
                     .p_2()
                     .rounded_md()
                     .bg(if i % 2 == 0 {
-                        rgb(0x141a22)
+                        rgb(crate::ui::c::row_a())
                     } else {
-                        rgb(0x10151c)
+                        rgb(crate::ui::c::row_b())
                     })
                     .cursor_pointer()
                     .flex()
@@ -322,7 +322,7 @@ impl Render for DocBrowser {
                     )
                     .child(
                         div()
-                            .text_color(rgb(c::MUTED))
+                            .text_color(rgb(c::muted()))
                             .child(cell_text("status", &Value::String(st))),
                     )
                     .on_mouse_down(
@@ -356,7 +356,7 @@ impl Render for DocBrowser {
                         .child(
                             div()
                                 .w(px(150.))
-                                .text_color(rgb(c::MUTED))
+                                .text_color(rgb(c::muted()))
                                 .child(column_label(&k)),
                         )
                         .child(div().child(cell_text(&k, &v))),
@@ -377,7 +377,7 @@ impl Render for DocBrowser {
                         .map(|v| cell_text("tax_group", v))
                         .unwrap_or_default(),
                 );
-                detail_pane = detail_pane.child(div().text_color(rgb(c::MUTED)).child(line));
+                detail_pane = detail_pane.child(div().text_color(rgb(c::muted())).child(line));
             }
             let mut actions = div().flex().gap_2().flex_wrap();
             for a in self.actions_for() {
@@ -413,7 +413,7 @@ impl Render for DocBrowser {
             detail_pane = detail_pane.child(
                 div()
                     .text_sm()
-                    .text_color(rgb(0x8b949e))
+                    .text_color(rgb(crate::ui::c::muted()))
                     .child("Cliquez sur un document dans la liste pour voir son détail et les actions possibles."),
             );
         }
