@@ -63,7 +63,7 @@ impl OnboardingView {
             f_addr: cx.new(|cx| TextInput::new("ex. Rue 123, Haie Vive", cx)),
             import_view: None,
             fiscal_view: None,
-            status: "Bienvenue — configurons votre installation".into(),
+            status: String::new(),
         };
         // Pre-fill from existing company row if any.
         let api = view.client.clone();
@@ -246,18 +246,28 @@ impl Render for OnboardingView {
                     field("Email", None, self.f_email.clone()),
                 ]);
                 div()
-                    .id("ob-co")
-                    .overflow_y_scroll()
                     .flex()
                     .flex_col()
                     .gap_4()
-                    .child(div().text_color(rgb(c::MUTED)).child(
-                        "Ces informations apparaîtront sur vos factures. Les champs marqués * sont obligatoires.",
-                    ))
-                    .child(div().flex().gap_8().child(left).child(right))
+                    .size_full()
+                    .child(
+                        div()
+                            .id("ob-co")
+                            .flex_1()
+                            .min_h(px(0.))
+                            .overflow_y_scroll()
+                            .flex()
+                            .flex_col()
+                            .gap_4()
+                            .child(div().text_color(rgb(c::MUTED)).child(
+                                "Ces informations apparaîtront sur vos factures. Les champs marqués * sont obligatoires.",
+                            ))
+                            .child(div().flex().gap_8().child(left).child(right)),
+                    )
                     .child(
                         button("ob-save-co", "Enregistrer et continuer →", Kind::Primary)
                             .w(px(280.))
+                            .flex_shrink_0()
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(|this, _e, _w, cx| this.save_company(cx)),
@@ -338,7 +348,7 @@ impl Render for OnboardingView {
             .text_color(rgb(c::TEXT))
             .child(title("Bienvenue dans best-erp", Some("Quelques minutes pour tout préparer. Vous pourrez modifier ces informations plus tard.")))
             .child(steps)
-            .child(div().flex_1().overflow_hidden().child(content))
+            .child(div().flex_1().min_h(px(0.)).overflow_hidden().child(content))
             .child(status_line(&self.status))
     }
 }

@@ -387,16 +387,26 @@ impl Render for ShellView {
         let page = || {
             div()
                 .flex_1()
+                .min_h(px(0.))
                 .p_6()
                 .flex()
                 .flex_col()
                 .gap_4()
                 .overflow_hidden()
         };
+        let scroll = |id: &'static str| {
+            div()
+                .id(id)
+                .flex_1()
+                .min_h(px(0.))
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+        };
         let content = if let Some(editor) = &self.editor {
-            page().child(editor.clone())
+            page().child(scroll("editor-scroll").child(editor.clone()))
         } else if let Some(form) = &self.form {
-            page().child(form.clone())
+            page().child(scroll("form-scroll").child(form.clone()))
         } else if let Some(f) = &self.fiscal {
             page().child(f.clone())
         } else if let Some(t) = &self.till {
