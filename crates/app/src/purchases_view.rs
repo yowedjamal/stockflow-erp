@@ -288,16 +288,29 @@ impl Render for PurchasesView {
                     .cursor_pointer()
                     .flex()
                     .gap_3()
-                    .child(div().w(px(110.)).child(num))
-                    .child(div().w(px(150.)).overflow_hidden().child(who))
                     .child(
                         div()
-                            .w(px(90.))
+                            .w(px(110.))
+                            .whitespace_nowrap()
+                            .child(num),
+                    )
+                    .child(
+                        div()
+                            .w(px(150.))
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .child(who),
+                    )
+                    .child(
+                        div()
+                            .w(px(100.))
+                            .whitespace_nowrap()
                             .child(cell_text("date", &Value::String(date))),
                     )
                     .child(
                         div()
-                            .w(px(90.))
+                            .w(px(130.))
+                            .whitespace_nowrap()
                             .text_color(rgb(c::muted()))
                             .child(cell_text("status", &Value::String(st))),
                     )

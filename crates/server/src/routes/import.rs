@@ -30,13 +30,25 @@ pub async fn sources(auth: AuthUser) -> Result<Json<serde_json::Value>, ApiError
         "sources": [
             {
                 "id": "hfsql_export",
-                "label": "Prun-Stock / WinDev (HFSQL)",
-                "hint": "Exporter les tables .FIC en CSV via le pilote ODBC PC SOFT ou WDMAP, puis indiquer le dossier d'export.",
+                "label": "Application WinDev / HyperFileSQL",
+                "hint": "Pour les applications WinDev : exporter les tables .FIC en CSV via le pilote ODBC PC SOFT ou WDMAP, puis indiquer le dossier d'export.",
                 "fields": [{"name": "path", "label": "Dossier d'export CSV", "kind": "dir"}],
             },
             {
+                "id": "csv_sage",
+                "label": "Sage / Saari / Ciel / EBP",
+                "hint": "Exporter les fichiers clients, fournisseurs et articles en CSV depuis le logiciel (Fichier → Exporter), puis choisir le dossier.",
+                "fields": [{"name": "path", "label": "Dossier CSV", "kind": "dir"}],
+            },
+            {
+                "id": "csv_odoo",
+                "label": "Odoo / Dolibarr / autre ERP",
+                "hint": "Export CSV des contacts et produits — un fichier par entité, première ligne = en-têtes.",
+                "fields": [{"name": "path", "label": "Dossier CSV", "kind": "dir"}],
+            },
+            {
                 "id": "csv_dir",
-                "label": "Export CSV / Excel générique",
+                "label": "Excel / fichier CSV",
                 "hint": "Un fichier CSV par entité (clients.csv, produits.csv…), première ligne = en-têtes, séparateur ; ou ,",
                 "fields": [{"name": "path", "label": "Dossier CSV", "kind": "dir"}],
             },

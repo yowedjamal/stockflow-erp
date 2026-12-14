@@ -378,6 +378,11 @@ impl DocBrowser {
                             // the document, so the pane closes there.
                             if matches!(action, Action::Normalize | Action::Pay) {
                                 this.open(id.clone(), cx);
+                                // After certification, open the printable
+                                // invoice — it carries the MECeF band.
+                                if matches!(action, Action::Normalize) {
+                                    this.print_doc(cx);
+                                }
                             } else {
                                 this.detail = None;
                             }
@@ -492,14 +497,22 @@ impl Render for DocBrowser {
                     .cursor_pointer()
                     .flex()
                     .gap_3()
-                    .child(div().w(px(120.)).child(num))
+                    .child(
+                        div()
+                            .w(px(120.))
+                            .whitespace_nowrap()
+                            .child(num),
+                    )
                     .child(
                         div()
                             .w(px(100.))
+                            .whitespace_nowrap()
                             .child(cell_text("date", &Value::String(date))),
                     )
                     .child(
                         div()
+                            .w(px(130.))
+                            .whitespace_nowrap()
                             .text_color(rgb(c::muted()))
                             .child(cell_text("status", &Value::String(st))),
                     )
@@ -618,7 +631,8 @@ impl Render for DocBrowser {
             }
             detail_pane = detail_pane.child(body);
 
-            // actions pinned at the bottom — always visible
+            // actions pinned at the bottom — work buttons on the left,
+            // corrections + the destructive one pushed to the right.
             let actions_list = self.actions_for();
             if !actions_list.is_empty() {
                 let mut actions = div()
@@ -628,27 +642,53 @@ impl Render for DocBrowser {
                     .pt_3()
                     .flex()
                     .gap_2()
-                    .flex_wrap();
-                for a in actions_list {
-                    let is_void = matches!(a, Action::Void);
-                    let label = if is_void && self.confirm_void {
+                    .flex_wrap()
+                    .items_center();
+                for a in actions_list
+                    .iter()
+                    .filter(|a| !matches!(a, Action::Void | Action::CreditNote | Action::Print))
+                {
+                    let a = *a;
+                    actions = actions.child(
+                        button(SharedString::from(a.label()), a.label(), Kind::Primary)
+                            .on_click(cx.listener(move |this, _e, _w, cx| {
+                                this.act(a, cx);
+                            })),
+                    );
+                }
+                if actions_list.iter().any(|a| matches!(a, Action::Print)) {
+                    actions = actions.child(
+                        button("a-print", "Imprimer", Kind::Secondary)
+                            .on_click(cx.listener(|this, _e, _w, cx| this.act(Action::Print, cx))),
+                    );
+                }
+                actions = actions.child(div().flex_1());
+                if actions_list
+                    .iter()
+                    .any(|a| matches!(a, Action::CreditNote))
+                {
+                    actions = actions.child(
+                        button(
+                            "a-cn",
+                            "Faire un avoir (corriger)",
+                            Kind::Secondary,
+                        )
+                        .on_click(cx.listener(|this, _e, _w, cx| {
+                            this.act(Action::CreditNote, cx)
+                        })),
+                    );
+                }
+                if actions_list.iter().any(|a| matches!(a, Action::Void)) {
+                    let label = if self.confirm_void {
                         "Oui, annuler"
                     } else {
-                        a.label()
+                        "Annuler le document"
                     };
-                    let kind = if is_void {
-                        Kind::Danger
-                    } else if matches!(a, Action::Print) {
-                        Kind::Secondary
-                    } else {
-                        Kind::Primary
-                    };
-                    actions =
-                        actions.child(button(SharedString::from(a.label()), label, kind).on_click(
-                            cx.listener(move |this, _e, _w, cx| {
-                                this.act(a, cx);
-                            }),
-                        ));
+                    actions = actions.child(
+                        button("a-void", label, Kind::Danger).on_click(
+                            cx.listener(|this, _e, _w, cx| this.act(Action::Void, cx)),
+                        ),
+                    );
                 }
                 detail_pane = detail_pane.child(actions);
             }

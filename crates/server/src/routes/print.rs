@@ -297,8 +297,8 @@ async fn fiscal_block(pool: &SqlitePool, kind: &str, id: Uuid) -> String {
         String::new()
     };
     format!(
-        r#"<div class="fiscal"><b>Éléments de sécurité MECeF (DGI)</b><br/>
-        NIM : {nim} &nbsp;·&nbsp; Compteurs : {counters} &nbsp;·&nbsp; Code : {cert}<br/>{qr_html}</div>"#
+        r#"<div class="fiscal"><div><b>Facture normalisée — éléments de sécurité MECeF / DGI</b><br/>
+        NIM : {nim} &nbsp;·&nbsp; Compteurs : {counters} &nbsp;·&nbsp; Code : {cert}</div>{qr_html}</div>"#
     )
 }
 
@@ -381,7 +381,7 @@ td {{ padding: 6px 8px; border-bottom: 1px solid #e5e7eb }}
 .totals {{ width: 300px; margin-left: auto; margin-top: 10px }}
 .totals td {{ border: none; padding: 4px 8px }}
 .totals tr.grand td {{ font-weight: 700; font-size: 15px; border-top: 2px solid #111 }}
-.fiscal {{ margin-top: 22px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; font-size: 12px; display: flex; gap: 16px; align-items: center }}
+.fiscal {{ margin-top: 26px; border-top: 3px solid #111; padding: 10px 2px; font-size: 12px; display: flex; justify-content: space-between; align-items: center; gap: 16px }}
 .foot {{ margin-top: 30px; font-size: 11px; color: #94a3b8; text-align: center }}
 </style>
 <script>window.onload = function () {{ window.print(); }}</script>

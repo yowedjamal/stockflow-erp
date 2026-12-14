@@ -336,7 +336,7 @@ pub fn lines_table(lines: &[Map<String, Value>], price_key: &str) -> Div {
             .text_sm()
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .text_color(rgb(c::muted()))
-            .child(div().flex_1().child("Article"))
+            .child(div().w(px(240.)).child("Article"))
             .child(div().w(px(60.)).text_right().child("Qté"))
             .child(div().w(px(110.)).text_right().child("Prix unitaire"))
             .child(div().w(px(70.)).text_right().child("Remise"))
@@ -374,7 +374,14 @@ pub fn lines_table(lines: &[Map<String, Value>], price_key: &str) -> Div {
             row = row.bg(rgb(c::row_b()));
         }
         table = table.child(
-            row.child(div().flex_1().overflow_hidden().child(article))
+            row.child(
+                div()
+                    .w(px(240.))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .child(article),
+            )
                 .child(div().w(px(60.)).text_right().child(money_dec(qty)))
                 .child(div().w(px(110.)).text_right().child(money_dec(price)))
                 .child(
@@ -389,6 +396,7 @@ pub fn lines_table(lines: &[Map<String, Value>], price_key: &str) -> Div {
                         .w(px(110.))
                         .text_color(rgb(c::muted()))
                         .overflow_hidden()
+                        .whitespace_nowrap()
                         .child(tax),
                 )
                 .child(div().w(px(110.)).text_right().child(money_dec(total))),

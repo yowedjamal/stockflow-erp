@@ -19,7 +19,8 @@ fn db<E>(_: E) -> ApiError {
     ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error")
 }
 
-const SIGNED_TTC: &str = "CASE WHEN is_credit_note = 1 THEN -total_ttc ELSE total_ttc END";
+// Credit notes are stored with negative totals — ABS avoids double-negating.
+const SIGNED_TTC: &str = "CASE WHEN is_credit_note = 1 THEN -ABS(total_ttc) ELSE ABS(total_ttc) END";
 
 async fn sum_between(pool: &SqlitePool, from: &str, to: &str) -> Result<f64, ApiError> {
     sqlx::query_scalar(&format!(
