@@ -291,8 +291,15 @@ impl Render for OnboardingView {
                         ),
                     );
                 }
-                let col =
-                    |a: Vec<gpui::Div>| div().flex().flex_col().gap_3().w(px(340.)).children(a);
+                let col = |a: Vec<gpui::Div>| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .children(a)
+                };
                 let left = col(vec![
                     field("Nom de l'entreprise *", None, self.f_name.clone()),
                     field(

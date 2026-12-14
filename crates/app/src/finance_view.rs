@@ -275,6 +275,7 @@ impl FinanceView {
             body = body.child(line);
         }
 
+        let total_w: f32 = ks.iter().map(|k| column_width(k)).sum();
         div()
             .flex_1()
             .min_h(px(0.))
@@ -284,8 +285,22 @@ impl FinanceView {
             .rounded_md()
             .border_1()
             .border_color(rgb(c::border()))
-            .child(head)
-            .child(body)
+            .child(
+                div()
+                    .id("fin-x")
+                    .flex_1()
+                    .min_h(px(0.))
+                    .overflow_x_scroll()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .h_full()
+                            .w(px(total_w))
+                            .child(head)
+                            .child(body),
+                    ),
+            )
             .child(
                 div()
                     .px_3()
@@ -299,7 +314,7 @@ impl FinanceView {
 
 impl Render for FinanceView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut tabs = div().flex().gap_2().items_center();
+        let mut tabs = div().flex().gap_2().items_center().flex_wrap();
         for (i, t) in Tab::ALL.iter().enumerate() {
             let active = *t == self.tab;
             tabs = tabs.child(

@@ -533,6 +533,7 @@ impl Render for UsersView {
                 div()
                     .flex()
                     .gap_3()
+                    .flex_wrap()
                     .child(
                         button("new-user", "+ Nouvel utilisateur", Kind::Primary).on_mouse_down(
                             MouseButton::Left,

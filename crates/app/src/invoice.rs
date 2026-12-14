@@ -1,6 +1,7 @@
 use gpui::{
     div, px, rgb, AppContext, AsyncApp, Context, Entity, EventEmitter, InteractiveElement,
-    IntoElement, MouseButton, ParentElement, Render, Styled, Subscription, WeakEntity, Window,
+    IntoElement, MouseButton, ParentElement, Render, StatefulInteractiveElement, Styled,
+    Subscription, WeakEntity, Window,
 };
 use rust_decimal::Decimal;
 use serde_json::json;
@@ -407,16 +408,17 @@ impl Render for InvoiceEditor {
             .text_sm()
             .text_color(rgb(c::muted()));
         head = head
-            .child(div().w(px(340.)).child("Produit"))
-            .child(div().w(px(80.)).child("Quantité"))
-            .child(div().w(px(130.)).child(if is_po {
-                "Prix d'achat (FCFA)"
-            } else {
-                "Prix HT (FCFA)"
-            }))
-            .child(div().w(px(130.)).child("Remise (FCFA)"))
-            .child(div().w(px(130.)).child("Taxe"))
-            .child(div().w(px(130.)).child("Total ligne"));
+            .child(div().flex_1().min_w(px(0.)).pr_2().child("Produit"))
+            .child(div().w(px(70.)).child("Quantité"))
+            .child(
+                div()
+                    .w(px(110.))
+                    .child(if is_po { "Prix d'achat" } else { "Prix HT" }),
+            )
+            .child(div().w(px(100.)).child("Remise FCFA"))
+            .child(div().w(px(80.)).child("Taxe"))
+            .child(div().w(px(100.)).child("Total"))
+            .child(div().w(px(90.)));
 
         let mut lines_col = div().flex().flex_col().gap_2();
         for (i, row) in self.lines.iter().enumerate() {
@@ -427,20 +429,21 @@ impl Render for InvoiceEditor {
                 .p_2()
                 .rounded_md()
                 .bg(rgb(c::row_a()))
-                .child(div().w(px(340.)).child(row.combo.clone()))
-                .child(div().w(px(80.)).child(row.qty_input.clone()))
-                .child(div().w(px(130.)).child(row.price_input.clone()))
-                .child(div().w(px(130.)).child(row.discount_input.clone()))
+                .child(div().flex_1().min_w(px(0.)).pr_2().child(row.combo.clone()))
+                .child(div().w(px(70.)).child(row.qty_input.clone()))
+                .child(div().w(px(110.)).child(row.price_input.clone()))
+                .child(div().w(px(100.)).child(row.discount_input.clone()))
                 .child(
                     div()
-                        .w(px(130.))
+                        .w(px(80.))
                         .text_sm()
+                        .overflow_hidden()
                         .text_color(rgb(c::muted()))
                         .child(tax_label(row.tax_group)),
                 )
                 .child(
                     div()
-                        .w(px(130.))
+                        .w(px(100.))
                         .child(per_line.get(i).map(|d| money_dec(*d)).unwrap_or_default()),
                 )
                 .child(
@@ -528,14 +531,29 @@ impl Render for InvoiceEditor {
                 }),
             ))
             .child(top)
-            .child(head)
-            .child(lines_col)
             .child(
-                button("add-line", "+ Ajouter une ligne", Kind::Secondary)
-                    .w(px(200.))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _e, _w, cx| this.add_line(cx)),
+                div()
+                    .flex_1()
+                    .min_h(px(0.))
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(head)
+                    .child(
+                        div()
+                            .id("invoice-lines")
+                            .flex_1()
+                            .min_h(px(0.))
+                            .overflow_y_scroll()
+                            .child(lines_col),
+                    )
+                    .child(
+                        button("add-line", "+ Ajouter une ligne", Kind::Secondary)
+                            .w(px(200.))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _e, _w, cx| this.add_line(cx)),
+                            ),
                     ),
             )
             .child(div().flex().justify_end().child(totals_box))

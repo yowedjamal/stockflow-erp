@@ -3,7 +3,8 @@
 
 use gpui::{
     deferred, div, px, rgb, AppContext, Context, Entity, EventEmitter, InteractiveElement,
-    IntoElement, MouseButton, ParentElement, Render, Styled, Subscription, Window,
+    IntoElement, MouseButton, ParentElement, Render, StatefulInteractiveElement, Styled,
+    Subscription, Window,
 };
 
 use crate::input::{Cancel, Changed, Submit, TextInput};
@@ -128,11 +129,14 @@ impl Render for Combo {
         if self.open {
             let m = self.matches(cx);
             let mut list = div()
+                .id("combo-list")
                 .absolute()
                 .top(px(44.))
                 .left_0()
                 .w_full()
                 .min_w(px(280.))
+                .max_h(px(360.))
+                .overflow_y_scroll()
                 .flex()
                 .flex_col()
                 .gap_1()

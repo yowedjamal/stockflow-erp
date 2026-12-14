@@ -123,7 +123,7 @@ fn main() {
             let bounds = Bounds::centered(None, Size::new(px(1100.), px(700.)), cx);
             cx.open_window(
                 WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    window_bounds: Some(WindowBounds::Maximized(bounds)),
                     titlebar: Some(TitlebarOptions {
                         title: Some(brand::APP_NAME.into()),
                         ..Default::default()

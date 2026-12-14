@@ -309,6 +309,7 @@ impl ShellView {
             }
             body = body.child(line);
         }
+        let total_w: f32 = cols.iter().map(|h| column_width(h)).sum();
         div()
             .flex_1()
             .flex()
@@ -317,8 +318,22 @@ impl ShellView {
             .rounded_md()
             .border_1()
             .border_color(rgb(c::border()))
-            .child(head)
-            .child(body)
+            .child(
+                div()
+                    .id("grid-x")
+                    .flex_1()
+                    .min_h(px(0.))
+                    .overflow_x_scroll()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .h_full()
+                            .w(px(total_w))
+                            .child(head)
+                            .child(body),
+                    ),
+            )
             .child(
                 div()
                     .px_3()
@@ -544,7 +559,7 @@ impl Render for ShellView {
                 .flex_col()
         };
         let content = if let Some(editor) = &self.editor {
-            page().child(scroll("editor-scroll").child(editor.clone()))
+            page().child(editor.clone())
         } else if let Some(form) = &self.form {
             page().child(scroll("form-scroll").child(form.clone()))
         } else if let Some(dash) = &self.dashboard {
@@ -615,6 +630,7 @@ impl Render for ShellView {
                     div()
                         .flex()
                         .gap_3()
+                        .flex_wrap()
                         .child(
                             button("new-invoice", "+ Nouvelle facture", Kind::Primary)
                                 .on_mouse_down(
@@ -641,6 +657,7 @@ impl Render for ShellView {
                     div()
                         .flex()
                         .gap_3()
+                        .flex_wrap()
                         .child(
                             button("new-po", "+ Commande fournisseur", Kind::Primary)
                                 .on_mouse_down(
@@ -682,7 +699,7 @@ impl Render for ShellView {
                 "catalog" => Some(FormKind::Product),
                 _ => None,
             };
-            let mut bar = div().flex().gap_3().items_center();
+            let mut bar = div().flex().gap_3().items_center().flex_wrap();
             if let Some(fk) = form_kind {
                 bar = bar.child(
                     button(

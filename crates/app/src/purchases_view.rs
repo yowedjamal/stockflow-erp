@@ -157,7 +157,7 @@ impl PurchasesView {
 
 impl Render for PurchasesView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut tabs = div().flex().gap_2();
+        let mut tabs = div().flex().gap_2().flex_wrap();
         for (i, t) in Tab::ALL.iter().enumerate() {
             let active = *t == self.tab;
             tabs = tabs.child(
