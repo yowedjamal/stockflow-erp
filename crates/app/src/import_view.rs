@@ -3,7 +3,7 @@
 
 use gpui::{
     div, px, rgb, AppContext, AsyncApp, Context, Entity, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, Render, StatefulInteractiveElement, Styled, WeakEntity, Window,
+    ParentElement, Render, StatefulInteractiveElement, Styled, WeakEntity, Window,
 };
 use serde_json::json;
 
@@ -218,13 +218,10 @@ impl Render for ImportView {
                     } else {
                         ""
                     }))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _e, _w, cx| {
-                            this.source_idx = i;
-                            cx.notify();
-                        }),
-                    ),
+                    .on_click(cx.listener(move |this, _e, _w, cx| {
+                        this.source_idx = i;
+                        cx.notify();
+                    })),
             );
         }
 
@@ -241,13 +238,10 @@ impl Render for ImportView {
                     },
                     if on { Kind::Primary } else { Kind::Secondary },
                 )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _e, _w, cx| {
-                        this.entities[i] = !this.entities[i];
-                        cx.notify();
-                    }),
-                ),
+                .on_click(cx.listener(move |this, _e, _w, cx| {
+                    this.entities[i] = !this.entities[i];
+                    cx.notify();
+                })),
             );
         }
 
@@ -264,13 +258,10 @@ impl Render for ImportView {
                         Kind::Secondary
                     },
                 )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _e, _w, cx| {
-                        this.dry_run = true;
-                        cx.notify();
-                    }),
-                ),
+                .on_click(cx.listener(|this, _e, _w, cx| {
+                    this.dry_run = true;
+                    cx.notify();
+                })),
             )
             .child(
                 button(
@@ -282,13 +273,10 @@ impl Render for ImportView {
                         Kind::Primary
                     },
                 )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _e, _w, cx| {
-                        this.dry_run = false;
-                        cx.notify();
-                    }),
-                ),
+                .on_click(cx.listener(|this, _e, _w, cx| {
+                    this.dry_run = false;
+                    cx.notify();
+                })),
             );
 
         let mut items_col = div().flex().flex_col().gap_1();
@@ -354,10 +342,7 @@ impl Render for ImportView {
                     Kind::Primary,
                 )
                 .w(px(220.))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _e, _w, cx| this.start(cx)),
-                ),
+                .on_click(cx.listener(|this, _e, _w, cx| this.start(cx))),
             )
             .child(status_line(&self.status))
             .child(div().child(self.batch_stats.clone()))

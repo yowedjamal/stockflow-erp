@@ -36,10 +36,24 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/auth/logout", post(auth::logout))
         .route("/auth/change-password", post(auth::change_password))
         .route("/products", get(products::list).post(products::create))
-        .route("/products/{id}", get(products::get).put(products::update))
+        .route(
+            "/products/{id}",
+            get(products::get)
+                .put(products::update)
+                .delete(products::delete),
+        )
         .route("/clients", get(clients::list).post(clients::create))
-        .route("/clients/{id}", get(clients::get).put(clients::update))
+        .route(
+            "/clients/{id}",
+            get(clients::get)
+                .put(clients::update)
+                .delete(clients::delete),
+        )
         .route("/suppliers", get(suppliers::list).post(suppliers::create))
+        .route(
+            "/suppliers/{id}",
+            axum::routing::put(suppliers::update).delete(suppliers::delete),
+        )
         .route(
             "/purchase-orders",
             get(purchases::list).post(purchases::create),

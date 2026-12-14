@@ -1,7 +1,7 @@
 use gpui::{
     div, px, rgb, AppContext, AsyncApp, Context, Entity, EventEmitter, InteractiveElement,
-    IntoElement, MouseButton, ParentElement, Render, StatefulInteractiveElement, Styled,
-    Subscription, WeakEntity, Window,
+    IntoElement, ParentElement, Render, StatefulInteractiveElement, Styled, Subscription,
+    WeakEntity, Window,
 };
 use rust_decimal::Decimal;
 use serde_json::json;
@@ -422,41 +422,39 @@ impl Render for InvoiceEditor {
 
         let mut lines_col = div().flex().flex_col().gap_2();
         for (i, row) in self.lines.iter().enumerate() {
-            let line = div()
-                .flex()
-                .gap_2()
-                .items_center()
-                .p_2()
-                .rounded_md()
-                .bg(rgb(c::row_a()))
-                .child(div().flex_1().min_w(px(0.)).pr_2().child(row.combo.clone()))
-                .child(div().w(px(70.)).child(row.qty_input.clone()))
-                .child(div().w(px(110.)).child(row.price_input.clone()))
-                .child(div().w(px(100.)).child(row.discount_input.clone()))
-                .child(
-                    div()
-                        .w(px(80.))
-                        .text_sm()
-                        .overflow_hidden()
-                        .text_color(rgb(c::muted()))
-                        .child(tax_label(row.tax_group)),
-                )
-                .child(
-                    div()
-                        .w(px(100.))
-                        .child(per_line.get(i).map(|d| money_dec(*d)).unwrap_or_default()),
-                )
-                .child(
-                    button(("del-line", i), "Supprimer", Kind::Danger).on_mouse_down(
-                        MouseButton::Left,
+            let line =
+                div()
+                    .flex()
+                    .gap_2()
+                    .items_center()
+                    .p_2()
+                    .rounded_md()
+                    .bg(rgb(c::row_a()))
+                    .child(div().flex_1().min_w(px(0.)).pr_2().child(row.combo.clone()))
+                    .child(div().w(px(70.)).child(row.qty_input.clone()))
+                    .child(div().w(px(110.)).child(row.price_input.clone()))
+                    .child(div().w(px(100.)).child(row.discount_input.clone()))
+                    .child(
+                        div()
+                            .w(px(80.))
+                            .text_sm()
+                            .overflow_hidden()
+                            .text_color(rgb(c::muted()))
+                            .child(tax_label(row.tax_group)),
+                    )
+                    .child(
+                        div()
+                            .w(px(100.))
+                            .child(per_line.get(i).map(|d| money_dec(*d)).unwrap_or_default()),
+                    )
+                    .child(button(("del-line", i), "Supprimer", Kind::Danger).on_click(
                         cx.listener(move |this, _e, _w, cx| {
                             if this.lines.len() > 1 && i < this.lines.len() {
                                 this.lines.remove(i);
                             }
                             cx.notify();
                         }),
-                    ),
-                );
+                    ));
             lines_col = lines_col.child(line);
         }
 
@@ -507,13 +505,10 @@ impl Render for InvoiceEditor {
                         Kind::Secondary
                     },
                 )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _e, _w, cx| {
-                        this.aib_applies = !this.aib_applies;
-                        cx.notify();
-                    }),
-                ),
+                .on_click(cx.listener(|this, _e, _w, cx| {
+                    this.aib_applies = !this.aib_applies;
+                    cx.notify();
+                })),
             ));
         }
 
@@ -550,10 +545,7 @@ impl Render for InvoiceEditor {
                     .child(
                         button("add-line", "+ Ajouter une ligne", Kind::Secondary)
                             .w(px(200.))
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _e, _w, cx| this.add_line(cx)),
-                            ),
+                            .on_click(cx.listener(|this, _e, _w, cx| this.add_line(cx))),
                     ),
             )
             .child(div().flex().justify_end().child(totals_box))
@@ -571,14 +563,10 @@ impl Render for InvoiceEditor {
                             },
                             Kind::Primary,
                         )
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _e, _w, cx| this.save(cx)),
-                        ),
+                        .on_click(cx.listener(|this, _e, _w, cx| this.save(cx))),
                     )
                     .child(
-                        button("cancel-invoice", "Annuler", Kind::Secondary).on_mouse_down(
-                            MouseButton::Left,
+                        button("cancel-invoice", "Annuler", Kind::Secondary).on_click(
                             cx.listener(|_this, _e, _w, cx| cx.emit(EditorDone { saved: false })),
                         ),
                     ),

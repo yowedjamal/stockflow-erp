@@ -141,3 +141,31 @@ pub async fn update(
     .await;
     Ok(StatusCode::NO_CONTENT)
 }
+
+/// Soft delete — `is_active = 0`, keeps history (was WinDev's hard delete).
+pub async fn delete(
+    auth: AuthUser,
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    auth.require(Module::Tiers, Permission::Delete)?;
+    let n = sqlx::query("UPDATE clients SET is_active = 0 WHERE id = ?1")
+        .bind(id.to_string())
+        .execute(&state.pool)
+        .await
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?
+        .rows_affected();
+    if n == 0 {
+        return Err(ApiError(StatusCode::NOT_FOUND, "client not found"));
+    }
+    audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        AuditAction::Delete,
+        "client",
+        Some(id),
+        serde_json::json!({}),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
+}

@@ -7,8 +7,7 @@ use crate::input::TextInput;
 use crate::ui::{badge, button, c, card, field, friendly_error, status_line, title, Kind};
 use gpui::{
     div, px, rgb, AppContext, AsyncApp, Context, Entity, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled,
-    WeakEntity, Window,
+    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, WeakEntity, Window,
 };
 
 #[derive(Clone)]
@@ -375,10 +374,7 @@ impl Render for UsersView {
                             u.role_name.clone()
                         },
                     )))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _e, _w, cx| this.select(i, cx)),
-                    ),
+                    .on_click(cx.listener(move |this, _e, _w, cx| this.select(i, cx))),
             );
         }
 
@@ -449,17 +445,11 @@ impl Render for UsersView {
                                 },
                                 Kind::Primary,
                             )
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _e, _w, cx| this.save(cx)),
-                            ),
+                            .on_click(cx.listener(|this, _e, _w, cx| this.save(cx))),
                         )
                         .child(
                             button("u-pass", "Réinitialiser le mot de passe", Kind::Secondary)
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|this, _e, _w, cx| this.reset_password(cx)),
-                                ),
+                                .on_click(cx.listener(|this, _e, _w, cx| this.reset_password(cx))),
                         )
                         .child(
                             button(
@@ -475,10 +465,7 @@ impl Render for UsersView {
                                     Kind::Secondary
                                 },
                             )
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _e, _w, cx| this.toggle_active(cx)),
-                            ),
+                            .on_click(cx.listener(|this, _e, _w, cx| this.toggle_active(cx))),
                         ),
                 );
         } else {
@@ -489,36 +476,31 @@ impl Render for UsersView {
             );
         }
         if self.creating {
-            pane = pane.child(
-                div()
-                    .flex()
-                    .gap_3()
-                    .child(
-                        button(
-                            "u-create",
-                            if self.busy {
-                                "Création…"
-                            } else {
-                                "Créer l'utilisateur"
-                            },
-                            Kind::Primary,
+            pane =
+                pane.child(
+                    div()
+                        .flex()
+                        .gap_3()
+                        .child(
+                            button(
+                                "u-create",
+                                if self.busy {
+                                    "Création…"
+                                } else {
+                                    "Créer l'utilisateur"
+                                },
+                                Kind::Primary,
+                            )
+                            .on_click(cx.listener(|this, _e, _w, cx| this.save(cx))),
                         )
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _e, _w, cx| this.save(cx)),
-                        ),
-                    )
-                    .child(
-                        button("u-cancel", "Annuler", Kind::Secondary).on_mouse_down(
-                            MouseButton::Left,
+                        .child(button("u-cancel", "Annuler", Kind::Secondary).on_click(
                             cx.listener(|this, _e, _w, cx| {
                                 this.creating = false;
                                 this.status = String::new();
                                 cx.notify();
                             }),
-                        ),
-                    ),
-            );
+                        )),
+                );
         }
         pane = pane.child(status_line(&self.status));
 
@@ -533,16 +515,12 @@ impl Render for UsersView {
                     .gap_3()
                     .flex_wrap()
                     .child(
-                        button("new-user", "+ Nouvel utilisateur", Kind::Primary).on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _e, _w, cx| this.start_create(cx)),
-                        ),
+                        button("new-user", "+ Nouvel utilisateur", Kind::Primary)
+                            .on_click(cx.listener(|this, _e, _w, cx| this.start_create(cx))),
                     )
                     .child(
-                        button("u-refresh", "Actualiser", Kind::Secondary).on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _e, _w, cx| this.load(cx)),
-                        ),
+                        button("u-refresh", "Actualiser", Kind::Secondary)
+                            .on_click(cx.listener(|this, _e, _w, cx| this.load(cx))),
                     ),
             )
             .child(

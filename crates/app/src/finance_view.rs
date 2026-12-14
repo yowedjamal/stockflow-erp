@@ -2,8 +2,8 @@
 //! red), and expenses with an inline "Nouvelle dépense" form.
 
 use gpui::{
-    div, px, rgb, AppContext, AsyncApp, Context, Entity, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, Render, Styled, WeakEntity, Window,
+    div, px, rgb, AppContext, AsyncApp, Context, Entity, IntoElement, ParentElement, Render,
+    Styled, WeakEntity, Window,
 };
 use gpui_component::table::{Table, TableState};
 use serde_json::{Map, Value};
@@ -279,22 +279,17 @@ impl Render for FinanceView {
                         Kind::Secondary
                     },
                 )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _e, _w, cx| {
-                        this.tab = *t;
-                        this.status = String::new();
-                        this.load(cx);
-                        cx.notify();
-                    }),
-                ),
+                .on_click(cx.listener(move |this, _e, _w, cx| {
+                    this.tab = *t;
+                    this.status = String::new();
+                    this.load(cx);
+                    cx.notify();
+                })),
             );
         }
         tabs = tabs.child(
-            button("fin-refresh", "Actualiser", Kind::Secondary).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _e, _w, cx| this.load(cx)),
-            ),
+            button("fin-refresh", "Actualiser", Kind::Secondary)
+                .on_click(cx.listener(|this, _e, _w, cx| this.load(cx))),
         );
 
         let mut root = div()
@@ -343,10 +338,7 @@ impl Render for FinanceView {
                             },
                             Kind::Primary,
                         )
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _e, _w, cx| this.save_expense(cx)),
-                        ),
+                        .on_click(cx.listener(|this, _e, _w, cx| this.save_expense(cx))),
                     ),
             );
         }

@@ -4,7 +4,7 @@
 
 use gpui::{
     div, linear_color_stop, linear_gradient, px, rgb, rgba, AppContext, AsyncApp, Context, Element,
-    Entity, EventEmitter, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
+    Entity, EventEmitter, InteractiveElement, IntoElement, ParentElement, Render,
     StatefulInteractiveElement, Styled, WeakEntity, Window,
 };
 use serde_json::json;
@@ -283,12 +283,9 @@ impl Render for OnboardingView {
                             },
                             if sel { Kind::Primary } else { Kind::Secondary },
                         )
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _e, _w, cx| {
-                                this.f_regime.update(cx, |t, cx| t.set_text(regimes[i], cx));
-                            }),
-                        ),
+                        .on_click(cx.listener(move |this, _e, _w, cx| {
+                            this.f_regime.update(cx, |t, cx| t.set_text(regimes[i], cx));
+                        })),
                     );
                 }
                 let col = |a: Vec<gpui::Div>| {
@@ -355,44 +352,32 @@ impl Render for OnboardingView {
         if self.step > 0 {
             let back = self.step - 1;
             footer = footer.child(
-                button("ob-back", "← Retour", Kind::Secondary).on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _e, _w, cx| this.go(back, cx)),
-                ),
+                button("ob-back", "← Retour", Kind::Secondary)
+                    .on_click(cx.listener(move |this, _e, _w, cx| this.go(back, cx))),
             );
         }
         footer = match self.step {
             0 => footer.child(
-                button("ob-save-co", "Enregistrer et continuer  →", Kind::Primary).on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _e, _w, cx| this.save_company(cx)),
-                ),
+                button("ob-save-co", "Enregistrer et continuer  →", Kind::Primary)
+                    .on_click(cx.listener(|this, _e, _w, cx| this.save_company(cx))),
             ),
             1 => footer
                 .child(
-                    button("ob-skip-1", "Passer cette étape", Kind::Secondary).on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _e, _w, cx| this.go(2, cx)),
-                    ),
+                    button("ob-skip-1", "Passer cette étape", Kind::Secondary)
+                        .on_click(cx.listener(|this, _e, _w, cx| this.go(2, cx))),
                 )
                 .child(
-                    button("ob-next-1", "Continuer  →", Kind::Primary).on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _e, _w, cx| this.go(2, cx)),
-                    ),
+                    button("ob-next-1", "Continuer  →", Kind::Primary)
+                        .on_click(cx.listener(|this, _e, _w, cx| this.go(2, cx))),
                 ),
             _ => footer
                 .child(
-                    button("ob-later", "Plus tard", Kind::Secondary).on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _e, _w, cx| this.finish(cx)),
-                    ),
+                    button("ob-later", "Plus tard", Kind::Secondary)
+                        .on_click(cx.listener(|this, _e, _w, cx| this.finish(cx))),
                 )
                 .child(
-                    button("ob-finish", "Terminer  ✓", Kind::Primary).on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _e, _w, cx| this.finish(cx)),
-                    ),
+                    button("ob-finish", "Terminer  ✓", Kind::Primary)
+                        .on_click(cx.listener(|this, _e, _w, cx| this.finish(cx))),
                 ),
         };
         footer = footer.child(

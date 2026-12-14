@@ -4,8 +4,7 @@
 
 use gpui::{
     div, px, rgb, AppContext, AsyncApp, Context, Entity, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled,
-    WeakEntity, Window,
+    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, WeakEntity, Window,
 };
 use serde_json::{Map, Value};
 
@@ -374,18 +373,15 @@ impl Render for DocBrowser {
                         Kind::Secondary
                     },
                 )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _e, _w, cx| {
-                        this.tab = *t;
-                        this.detail = None;
-                        this.confirm_void = false;
-                        this.pay_open = false;
-                        this.status = String::new();
-                        this.load(cx);
-                        cx.notify();
-                    }),
-                ),
+                .on_click(cx.listener(move |this, _e, _w, cx| {
+                    this.tab = *t;
+                    this.detail = None;
+                    this.confirm_void = false;
+                    this.pay_open = false;
+                    this.status = String::new();
+                    this.load(cx);
+                    cx.notify();
+                })),
             );
         }
 
@@ -442,12 +438,9 @@ impl Render for DocBrowser {
                             .text_color(rgb(c::muted()))
                             .child(cell_text("status", &Value::String(st))),
                     )
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _e, _w, cx| {
-                            this.open(id.clone(), cx);
-                        }),
-                    ),
+                    .on_click(cx.listener(move |this, _e, _w, cx| {
+                        this.open(id.clone(), cx);
+                    })),
             );
         }
 
@@ -517,12 +510,9 @@ impl Render for DocBrowser {
                         label,
                         if is_void { Kind::Danger } else { Kind::Primary },
                     )
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _e, _w, cx| {
-                            this.act(a, cx);
-                        }),
-                    ),
+                    .on_click(cx.listener(move |this, _e, _w, cx| {
+                        this.act(a, cx);
+                    })),
                 );
             }
             detail_pane = detail_pane.child(actions);
@@ -549,10 +539,7 @@ impl Render for DocBrowser {
                         )))
                         .child(
                             button("pay-submit", "Valider l'encaissement", Kind::Primary)
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|this, _e, _w, cx| this.submit_payment(cx)),
-                                ),
+                                .on_click(cx.listener(|this, _e, _w, cx| this.submit_payment(cx))),
                         ),
                 );
             }

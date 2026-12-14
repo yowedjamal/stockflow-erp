@@ -4,7 +4,7 @@
 
 use gpui::{
     div, px, rgb, AppContext, AsyncApp, Context, Entity, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, Render, StatefulInteractiveElement, Styled, WeakEntity, Window,
+    ParentElement, Render, StatefulInteractiveElement, Styled, WeakEntity, Window,
 };
 use serde_json::{json, Value};
 
@@ -378,10 +378,7 @@ fn toggle(
             Kind::Secondary
         },
     )
-    .on_mouse_down(
-        MouseButton::Left,
-        cx.listener(move |this, _e, _w, cx| on(this, cx)),
-    )
+    .on_click(cx.listener(move |this, _e, _w, cx| on(this, cx)))
 }
 
 impl Render for FiscalView {
@@ -462,16 +459,12 @@ impl Render for FiscalView {
                             },
                             Kind::Primary,
                         )
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _e, _w, cx| this.save(cx)),
+                        .on_click(cx.listener(|this, _e, _w, cx| this.save(cx)),
                         ),
                     )
                     .child(
                         button("fiscal-probe", "Vérifier ma clé d'accès", Kind::Secondary)
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _e, _w, cx| this.probe(cx)),
+                            .on_click(cx.listener(|this, _e, _w, cx| this.probe(cx)),
                             ),
                     ),
             )
@@ -528,9 +521,7 @@ impl Render for FiscalView {
                     .items_center()
                     .child(
                         button("run-tests", "Lancer les 20 tests", Kind::Primary)
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _e, _w, cx| this.run_tests(cx)),
+                            .on_click(cx.listener(|this, _e, _w, cx| this.run_tests(cx)),
                             ),
                     )
                     .child(
@@ -558,15 +549,11 @@ impl Render for FiscalView {
                     .flex()
                     .gap_3()
                     .child(
-                        button("gen-decl", "Préparer le dossier", Kind::Primary).on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _e, _w, cx| this.declaration(cx)),
+                        button("gen-decl", "Préparer le dossier", Kind::Primary).on_click(cx.listener(|this, _e, _w, cx| this.declaration(cx)),
                         ),
                     )
                     .child(
-                        button("refresh-fiscal", "Actualiser", Kind::Secondary).on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _e, _w, cx| this.refresh_all(cx)),
+                        button("refresh-fiscal", "Actualiser", Kind::Secondary).on_click(cx.listener(|this, _e, _w, cx| this.refresh_all(cx)),
                         ),
                     ),
             );

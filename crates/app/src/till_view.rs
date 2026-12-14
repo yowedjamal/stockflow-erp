@@ -2,7 +2,7 @@
 
 use gpui::{
     div, px, rgb, AppContext, AsyncApp, Context, Entity, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, Render, StatefulInteractiveElement, Styled, WeakEntity, Window,
+    ParentElement, Render, StatefulInteractiveElement, Styled, WeakEntity, Window,
 };
 use serde_json::json;
 
@@ -185,13 +185,10 @@ impl Render for TillView {
                     },
                     if sel { Kind::Primary } else { Kind::Secondary },
                 )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _e, _w, cx| {
-                        this.till_idx = i;
-                        cx.notify();
-                    }),
-                ),
+                .on_click(cx.listener(move |this, _e, _w, cx| {
+                    this.till_idx = i;
+                    cx.notify();
+                })),
             );
         }
 
@@ -219,9 +216,7 @@ impl Render for TillView {
                 .child(
                     button("till-open", "Ouvrir la caisse", Kind::Primary)
                         .w(px(220.))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _e, _w, cx| this.open(cx)),
+                        .on_click(cx.listener(|this, _e, _w, cx| this.open(cx)),
                         ),
                 );
         } else {
@@ -234,9 +229,7 @@ impl Render for TillView {
                 .child(
                     button("till-close", "Fermer la caisse", Kind::Danger)
                         .w(px(220.))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _e, _w, cx| this.close(cx)),
+                        .on_click(cx.listener(|this, _e, _w, cx| this.close(cx)),
                         ),
                 );
         }

@@ -140,3 +140,31 @@ pub async fn update(
     .await;
     Ok(StatusCode::NO_CONTENT)
 }
+
+/// Soft delete — `is_active = 0`, keeps history.
+pub async fn delete(
+    auth: AuthUser,
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    auth.require(Module::Catalog, Permission::Delete)?;
+    let n = sqlx::query("UPDATE products SET is_active = 0 WHERE id = ?1")
+        .bind(id.to_string())
+        .execute(&state.pool)
+        .await
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?
+        .rows_affected();
+    if n == 0 {
+        return Err(ApiError(StatusCode::NOT_FOUND, "product not found"));
+    }
+    audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        AuditAction::Delete,
+        "product",
+        Some(id),
+        serde_json::json!({}),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
+}

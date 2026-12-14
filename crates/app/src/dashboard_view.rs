@@ -4,7 +4,7 @@
 use chrono::{Datelike, NaiveDate};
 use gpui::{
     div, px, rgb, AsyncApp, Context, Div, EventEmitter, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, Render, StatefulInteractiveElement, Styled, WeakEntity, Window,
+    ParentElement, Render, StatefulInteractiveElement, Styled, WeakEntity, Window,
 };
 use serde_json::Value;
 
@@ -181,26 +181,16 @@ impl Render for DashboardView {
                             .flex()
                             .gap_2()
                             .child(
-                                button("q-invoice", "+ Nouvelle facture", Kind::Primary)
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(|_t, _e, _w, cx| {
-                                            cx.emit(Shortcut(Go::NewInvoice))
-                                        }),
-                                    ),
-                            )
-                            .child(
-                                button("q-client", "+ Client", Kind::Secondary).on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|_t, _e, _w, cx| cx.emit(Shortcut(Go::NewClient))),
+                                button("q-invoice", "+ Nouvelle facture", Kind::Primary).on_click(
+                                    cx.listener(|_t, _e, _w, cx| cx.emit(Shortcut(Go::NewInvoice))),
                                 ),
                             )
-                            .child(
-                                button("q-product", "+ Produit", Kind::Secondary).on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|_t, _e, _w, cx| cx.emit(Shortcut(Go::NewProduct))),
-                                ),
-                            ),
+                            .child(button("q-client", "+ Client", Kind::Secondary).on_click(
+                                cx.listener(|_t, _e, _w, cx| cx.emit(Shortcut(Go::NewClient))),
+                            ))
+                            .child(button("q-product", "+ Produit", Kind::Secondary).on_click(
+                                cx.listener(|_t, _e, _w, cx| cx.emit(Shortcut(Go::NewProduct))),
+                            )),
                     ),
             );
 
@@ -232,9 +222,7 @@ impl Render for DashboardView {
                             ),
                     )
                     .child(
-                        button("go-fiscal", "Activer", Kind::Primary).on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|_t, _e, _w, cx| cx.emit(Shortcut(Go::Fiscal))),
+                        button("go-fiscal", "Activer", Kind::Primary).on_click(cx.listener(|_t, _e, _w, cx| cx.emit(Shortcut(Go::Fiscal))),
                         ),
                     ),
             );

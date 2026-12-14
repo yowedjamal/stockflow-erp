@@ -1,9 +1,7 @@
 //! Shared look & feel + plain-French helpers. Every screen builds on these so
 //! the app stays consistent: big targets, high contrast, no technical jargon.
 
-use gpui::{
-    div, px, rgb, Div, ElementId, InteractiveElement, IntoElement, ParentElement, Stateful, Styled,
-};
+use gpui::{div, rgb, Div, ElementId, IntoElement, ParentElement, SharedString, Styled};
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use serde_json::Value;
@@ -72,6 +70,7 @@ pub mod c {
         sidebar_hover: 0x1c3a85, 0x14203a;
         ok:          0x059669, 0x34d399;
         danger:      0xdc2626, 0xf87171;
+        #[allow(dead_code)]
         danger_bg:   0xdc2626, 0x991b1b;
         secondary:   0xe4e9f4, 0x1b2740;
         warn:        0xd97706, 0xfbbf24;
@@ -81,11 +80,27 @@ pub mod c {
 /// Keep gpui-component's theme in sync with our light/dark palette —
 /// call after load_pref() and after each toggle.
 pub fn sync_lib_theme(cx: &mut gpui::App) {
-    gpui_component::Theme::global_mut(cx).mode = if c::is_dark() {
+    let t = gpui_component::Theme::global_mut(cx);
+    t.mode = if c::is_dark() {
         gpui_component::ThemeMode::Dark
     } else {
         gpui_component::ThemeMode::Light
     };
+    // Brand accent → lib primary/danger families so Buttons, Select, Table
+    // headers and focus rings use StockFlow colors, not the default gray.
+    let accent: gpui::Hsla = rgb(c::accent()).into();
+    t.primary = accent;
+    t.primary_hover = accent.opacity(0.85);
+    t.primary_active = accent.opacity(0.75);
+    t.primary_foreground = gpui::white();
+    t.accent = accent;
+    t.ring = accent;
+    let danger: gpui::Hsla = rgb(c::danger()).into();
+    t.danger = danger;
+    t.danger_hover = danger.opacity(0.85);
+    t.danger_active = danger.opacity(0.75);
+    t.danger_foreground = gpui::white();
+    t.selection = accent.opacity(0.2);
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -95,35 +110,19 @@ pub enum Kind {
     Danger,
 }
 
-/// Big, obvious button (min 40px tall). Caller adds `.on_mouse_down(..)`.
-pub fn button(id: impl Into<ElementId>, label: impl IntoElement, kind: Kind) -> Stateful<Div> {
-    let bg = match kind {
-        Kind::Primary => c::accent(),
-        Kind::Secondary => c::panel(),
-        Kind::Danger => c::danger_bg(),
+/// Big, obvious button — gpui-component widget. Caller adds `.on_click(..)`.
+pub fn button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    kind: Kind,
+) -> gpui_component::button::Button {
+    use gpui_component::button::{Button, ButtonVariant, ButtonVariants};
+    let variant = match kind {
+        Kind::Primary => ButtonVariant::Primary,
+        Kind::Secondary => ButtonVariant::Secondary,
+        Kind::Danger => ButtonVariant::Danger,
     };
-    let mut d = div()
-        .id(id)
-        .min_h(px(40.))
-        .px_4()
-        .py_2()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_lg()
-        .bg(rgb(bg))
-        .text_color(if kind == Kind::Secondary {
-            rgb(c::text())
-        } else {
-            rgb(0xffffff)
-        })
-        .cursor_pointer();
-    if kind == Kind::Secondary {
-        d = d.border_1().border_color(rgb(c::border()));
-    } else {
-        d = d.shadow_xs();
-    }
-    d.hover(|s| s.opacity(0.88)).child(label)
+    Button::new(id).with_variant(variant).label(label)
 }
 
 /// Standard page header — title + subtitle on the left, actions on the right.

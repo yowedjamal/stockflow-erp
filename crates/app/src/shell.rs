@@ -1,9 +1,10 @@
 use gpui::{
-    div, px, rgb, AppContext, AsyncApp, Context, Entity, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled,
-    Subscription, WeakEntity, Window,
+    div, prelude::FluentBuilder, px, rgb, App, AppContext, AsyncApp, Context, Entity,
+    InteractiveElement, IntoElement, ParentElement, Render, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, WeakEntity, Window,
 };
-use gpui_component::table::{Table, TableState};
+use gpui_component::table::{Table, TableEvent, TableState};
+use gpui_component::WindowExt;
 use serde_json::{Map, Value};
 
 use crate::api::{self, Client, ModuleInfo};
@@ -75,6 +76,8 @@ pub struct ShellView {
     form: Option<Entity<CreateForm>>,
     search: Entity<TextInput>,
     table: Option<Entity<TableState<JsonTable>>>,
+    tiers_tab: usize,
+    sel_ix: Option<usize>,
     grid_dirty: bool,
     last_query: String,
     _subs: Vec<Subscription>,
@@ -106,6 +109,8 @@ impl ShellView {
             form: None,
             search,
             table: None,
+            tiers_tab: 0,
+            sel_ix: None,
             grid_dirty: true,
             last_query: String::new(),
             _subs: vec![sub],
@@ -148,7 +153,30 @@ impl ShellView {
         })
     }
 
+    /// List endpoint for the current module — Tiers toggles clients/suppliers.
+    fn list_path(&self, module_id: &str) -> Option<&'static str> {
+        if module_id == "tiers" {
+            return Some(if self.tiers_tab == 1 {
+                "/suppliers"
+            } else {
+                "/clients"
+            });
+        }
+        list_endpoint(module_id)
+    }
+
+    /// Form kind + REST base for modules whose rows can be edited/disabled.
+    fn entity_meta(&self, module_id: &str) -> Option<(FormKind, &'static str)> {
+        match module_id {
+            "tiers" if self.tiers_tab == 1 => Some((FormKind::Supplier, "/suppliers")),
+            "tiers" => Some((FormKind::Client, "/clients")),
+            "catalog" => Some((FormKind::Product, "/products")),
+            _ => None,
+        }
+    }
+
     fn load(&mut self, cx: &mut Context<Self>) {
+        self.sel_ix = None;
         let Some(m) = self.modules.get(self.selected) else {
             return;
         };
@@ -157,7 +185,7 @@ impl ShellView {
             cx.notify();
             return;
         }
-        let Some(path) = list_endpoint(&m.id) else {
+        let Some(path) = self.list_path(&m.id) else {
             self.headers.clear();
             self.rows.clear();
             self.status = "Cet espace sera bientôt disponible.".into();
@@ -232,6 +260,15 @@ impl ShellView {
 
     fn open_form(&mut self, kind: FormKind, cx: &mut Context<Self>) {
         let form = cx.new(|cx| CreateForm::new(kind, self.client.clone(), cx));
+        self.show_form(form, cx);
+    }
+
+    fn open_form_edit(&mut self, kind: FormKind, row: Map<String, Value>, cx: &mut Context<Self>) {
+        let form = cx.new(|cx| CreateForm::edit(kind, self.client.clone(), &row, cx));
+        self.show_form(form, cx);
+    }
+
+    fn show_form(&mut self, form: Entity<CreateForm>, cx: &mut Context<Self>) {
         let sub = cx.subscribe(&form, |this, _e, _s: &Saved, cx| {
             this.form = None;
             this.dashboard = None;
@@ -246,6 +283,175 @@ impl ShellView {
         self._subs.push(sub);
         self.form = Some(form);
         cx.notify();
+    }
+
+    fn selected_row(&self, cx: &App) -> Option<Map<String, Value>> {
+        self.sel_ix.and_then(|i| {
+            self.table
+                .as_ref()
+                .and_then(|t| t.read(cx).delegate().rows.get(i).cloned())
+        })
+    }
+
+    fn edit_selected(&mut self, cx: &mut Context<Self>) {
+        let Some(m) = self.modules.get(self.selected) else {
+            return;
+        };
+        let Some((fk, _)) = self.entity_meta(&m.id) else {
+            return;
+        };
+        let Some(row) = self.selected_row(cx) else {
+            return;
+        };
+        self.open_form_edit(fk, row, cx);
+    }
+
+    /// Confirm dialog → soft delete → reload the list.
+    fn delete_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(m) = self.modules.get(self.selected) else {
+            return;
+        };
+        let Some((_fk, base)) = self.entity_meta(&m.id) else {
+            return;
+        };
+        let Some(row) = self.selected_row(cx) else {
+            return;
+        };
+        let Some(id) = row.get("id").and_then(|v| v.as_str()).map(String::from) else {
+            return;
+        };
+        let name = ["name", "label", "reference", "number"]
+            .iter()
+            .find_map(|k| row.get(*k).and_then(|v| v.as_str()))
+            .unwrap_or("cet élément")
+            .to_string();
+        let client = self.client.clone();
+        let weak = cx.weak_entity();
+        let path = format!("{base}/{id}");
+        window.open_dialog(cx, move |dialog, _w, _cx| {
+            use gpui_component::button::ButtonVariant;
+            let client = client.clone();
+            let path = path.clone();
+            let weak = weak.clone();
+            dialog
+                .title("Désactiver cet élément ?")
+                .child(format!(
+                    "« {name} » sera retiré des listes et ne pourra plus être utilisé \
+                     dans de nouvelles opérations. Son historique est conservé.",
+                ))
+                .confirm()
+                .button_props(
+                    gpui_component::dialog::DialogButtonProps::default()
+                        .ok_text("Désactiver")
+                        .ok_variant(ButtonVariant::Danger)
+                        .cancel_text("Annuler"),
+                )
+                .on_ok(move |_ev, _w, cx| {
+                    let client = client.clone();
+                    let path = path.clone();
+                    let weak = weak.clone();
+                    cx.spawn(async move |cx: &mut AsyncApp| {
+                        let r = client.del(&path).await;
+                        weak.update(cx, |this, cx| {
+                            match r {
+                                Ok(_) => {
+                                    this.status = "Élément désactivé.".into();
+                                    this.load(cx);
+                                }
+                                Err(e) => this.status = friendly_error(&e),
+                            }
+                            cx.notify();
+                        })
+                        .ok();
+                    })
+                    .detach();
+                    true
+                })
+        });
+    }
+
+    /// Tab bar for Tiers — switches between clients and suppliers.
+    fn tiers_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let tab = |id: &'static str, label: &'static str, active: bool| {
+            button(
+                id,
+                label,
+                if active {
+                    Kind::Primary
+                } else {
+                    Kind::Secondary
+                },
+            )
+        };
+        div()
+            .flex()
+            .gap_2()
+            .child(
+                tab("tab-clients", "Clients", self.tiers_tab == 0).on_click(cx.listener(
+                    |this, _e, _w, cx| {
+                        this.tiers_tab = 0;
+                        this.load(cx);
+                        cx.notify();
+                    },
+                )),
+            )
+            .child(
+                tab("tab-suppliers", "Fournisseurs", self.tiers_tab == 1).on_click(cx.listener(
+                    |this, _e, _w, cx| {
+                        this.tiers_tab = 1;
+                        this.load(cx);
+                        cx.notify();
+                    },
+                )),
+            )
+    }
+
+    /// Bar shown when a row is selected — Modifier / Désactiver / clear.
+    fn selection_bar(&self, module_id: &str, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        self.entity_meta(module_id)?;
+        let row = self.selected_row(cx)?;
+        let name = ["name", "label", "reference", "number"]
+            .iter()
+            .find_map(|k| row.get(*k).and_then(|v| v.as_str()))
+            .unwrap_or("élément")
+            .to_string();
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .px_3()
+                .py_2()
+                .rounded_lg()
+                .bg(rgb(c::accent_soft()))
+                .child(
+                    div()
+                        .flex_1()
+                        .text_sm()
+                        .text_color(rgb(c::text()))
+                        .child(format!("Sélectionné : {name}")),
+                )
+                .child(
+                    button("row-edit", "Modifier", Kind::Primary)
+                        .on_click(cx.listener(|this, _e, _w, cx| this.edit_selected(cx))),
+                )
+                .child(
+                    button("row-del", "Désactiver", Kind::Danger)
+                        .on_click(cx.listener(|this, _e, w, cx| this.delete_selected(w, cx))),
+                )
+                .child(
+                    button("row-clear", "✕", Kind::Secondary).on_click(cx.listener(
+                        |this, _e, _w, cx| {
+                            this.sel_ix = None;
+                            if let Some(t) = &this.table {
+                                t.update(cx, |t, cx| t.clear_selection(cx));
+                            }
+                            cx.notify();
+                        },
+                    )),
+                )
+                .into_any_element(),
+        )
     }
 
     fn render_grid(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -296,6 +502,18 @@ impl ShellView {
                     cx,
                 )
             });
+            let sub = cx.subscribe(&t, |this, _t, ev: &TableEvent, cx| match ev {
+                TableEvent::SelectRow(ix) => {
+                    this.sel_ix = Some(*ix);
+                    cx.notify();
+                }
+                TableEvent::DoubleClickedRow(ix) => {
+                    this.sel_ix = Some(*ix);
+                    this.edit_selected(cx);
+                }
+                _ => {}
+            });
+            self._subs.push(sub);
             self.table = Some(t);
             self.grid_dirty = true;
         }
@@ -310,7 +528,9 @@ impl ShellView {
                 d.rows = rows;
                 d.empty_msg = "Aucun élément.".into();
                 t.refresh(cx);
+                t.clear_selection(cx);
             });
+            self.sel_ix = None;
             self.grid_dirty = false;
             self.last_query = q;
         }
@@ -411,12 +631,9 @@ impl Render for ShellView {
                         }),
                     )
                     .child(m.label.clone())
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _e, _w, cx| {
-                            this.select(i, cx);
-                        }),
-                    ),
+                    .on_click(cx.listener(move |this, _e, _w, cx| {
+                        this.select(i, cx);
+                    })),
             );
         }
         sidebar = sidebar
@@ -449,14 +666,11 @@ impl Render for ShellView {
                     } else {
                         "Mode sombre"
                     })
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|_this, _e, _w, cx| {
-                            c::toggle();
-                            crate::ui::sync_lib_theme(cx);
-                            cx.notify();
-                        }),
-                    ),
+                    .on_click(cx.listener(|_this, _e, _w, cx| {
+                        c::toggle();
+                        crate::ui::sync_lib_theme(cx);
+                        cx.notify();
+                    })),
             )
             .child(
                 div()
@@ -471,10 +685,7 @@ impl Render for ShellView {
                     .gap_3()
                     .child(crate::icons::named("logout", 18.).text_color(gpui::rgba(0xffffffcc)))
                     .child("Se déconnecter")
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|_this, _e, _w, cx| cx.emit(LoggedOut)),
-                    ),
+                    .on_click(cx.listener(|_this, _e, _w, cx| cx.emit(LoggedOut))),
             );
 
         let module_label = self
@@ -576,13 +787,12 @@ impl Render for ShellView {
                                     Kind::Secondary
                                 },
                             )
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _e, _w, cx| {
+                            .on_click(cx.listener(
+                                |this, _e, _w, cx| {
                                     this.admin_tab = 0;
                                     cx.notify();
-                                }),
-                            ),
+                                },
+                            )),
                         )
                         .child(
                             button(
@@ -594,13 +804,12 @@ impl Render for ShellView {
                                     Kind::Secondary
                                 },
                             )
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _e, _w, cx| {
+                            .on_click(cx.listener(
+                                |this, _e, _w, cx| {
                                     this.admin_tab = 1;
                                     cx.notify();
-                                }),
-                            ),
+                                },
+                            )),
                         ),
                 )
                 .child(scroll("admin-scroll").child(if self.admin_tab == 1 {
@@ -621,20 +830,14 @@ impl Render for ShellView {
                     subtitle(module_id),
                     vec![
                         button("new-invoice", "+ Nouvelle facture", Kind::Primary)
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _e, _w, cx| {
-                                    this.open_editor(EditorKind::Invoice, cx);
-                                }),
-                            )
+                            .on_click(cx.listener(|this, _e, _w, cx| {
+                                this.open_editor(EditorKind::Invoice, cx);
+                            }))
                             .into_any_element(),
                         button("new-quote", "+ Nouveau devis", Kind::Secondary)
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _e, _w, cx| {
-                                    this.open_editor(EditorKind::Quote, cx);
-                                }),
-                            )
+                            .on_click(cx.listener(|this, _e, _w, cx| {
+                                this.open_editor(EditorKind::Quote, cx);
+                            }))
                             .into_any_element(),
                     ],
                 ))
@@ -646,30 +849,21 @@ impl Render for ShellView {
                     subtitle(module_id),
                     vec![
                         button("new-po", "+ Commande fournisseur", Kind::Primary)
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _e, _w, cx| {
-                                    this.open_editor(EditorKind::PurchaseOrder, cx);
-                                }),
-                            )
+                            .on_click(cx.listener(|this, _e, _w, cx| {
+                                this.open_editor(EditorKind::PurchaseOrder, cx);
+                            }))
                             .into_any_element(),
                         button("new-supplier", "+ Nouveau fournisseur", Kind::Secondary)
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _e, _w, cx| {
-                                    this.open_form(FormKind::Supplier, cx);
-                                }),
-                            )
+                            .on_click(cx.listener(|this, _e, _w, cx| {
+                                this.open_form(FormKind::Supplier, cx);
+                            }))
                             .into_any_element(),
                         button("po-refresh", "Actualiser", Kind::Secondary)
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _e, _w, cx| {
-                                    if let Some(p) = &this.purchases {
-                                        p.update(cx, |p, cx| p.load(cx));
-                                    }
-                                }),
-                            )
+                            .on_click(cx.listener(|this, _e, _w, cx| {
+                                if let Some(p) = &this.purchases {
+                                    p.update(cx, |p, cx| p.load(cx));
+                                }
+                            }))
                             .into_any_element(),
                     ],
                 ))
@@ -679,34 +873,27 @@ impl Render for ShellView {
                 .child(header(&module_label, subtitle(module_id), vec![]))
                 .child(f.clone())
         } else {
-            let form_kind = match module_id {
-                "tiers" => Some(FormKind::Client),
-                "catalog" => Some(FormKind::Product),
-                _ => None,
-            };
+            let form_kind = self.entity_meta(module_id).map(|(fk, _)| fk);
             let mut actions: Vec<gpui::AnyElement> = Vec::new();
             if let Some(fk) = form_kind {
                 actions.push(
                     button(
                         "new-entity",
-                        if fk == FormKind::Client {
-                            "+ Nouveau client"
-                        } else {
-                            "+ Nouveau produit"
+                        match fk {
+                            FormKind::Client => "+ Nouveau client",
+                            FormKind::Supplier => "+ Nouveau fournisseur",
+                            FormKind::Product => "+ Nouveau produit",
                         },
                         Kind::Primary,
                     )
                     .flex_shrink_0()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _e, _w, cx| {
-                            this.open_form(fk, cx);
-                        }),
-                    )
+                    .on_click(cx.listener(move |this, _e, _w, cx| {
+                        this.open_form(fk, cx);
+                    }))
                     .into_any_element(),
                 );
             }
-            let has_list = list_endpoint(module_id).is_some();
+            let has_list = self.list_path(module_id).is_some();
             if has_list {
                 actions.push(
                     div()
@@ -716,15 +903,15 @@ impl Render for ShellView {
                 );
                 actions.push(
                     button("refresh", "Actualiser", Kind::Secondary)
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _e, _w, cx| this.load(cx)),
-                        )
+                        .on_click(cx.listener(|this, _e, _w, cx| this.load(cx)))
                         .into_any_element(),
                 );
             }
+            let sel_bar = self.selection_bar(module_id, cx);
             page()
                 .child(header(&module_label, subtitle(module_id), actions))
+                .when(module_id == "tiers", |p| p.child(self.tiers_tabs(cx)))
+                .when_some(sel_bar, |p, bar| p.child(bar))
                 .child(self.render_grid(window, cx))
         };
 

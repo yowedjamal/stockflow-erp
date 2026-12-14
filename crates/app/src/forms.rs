@@ -1,10 +1,10 @@
 //! Create forms — client and product. Emitted Saved → parent refreshes grid.
 
 use gpui::{
-    div, rgb, AppContext, AsyncApp, Context, Entity, EventEmitter, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, Render, Styled, Subscription, WeakEntity, Window,
+    div, rgb, AppContext, AsyncApp, Context, Entity, EventEmitter, IntoElement, ParentElement,
+    Render, Styled, Subscription, WeakEntity, Window,
 };
-use serde_json::json;
+use serde_json::{json, Map, Value};
 
 use crate::api::Client;
 use crate::input::{Submit, TextInput};
@@ -38,6 +38,8 @@ pub struct CreateForm {
     extra3: Entity<TextInput>,
     kind_private: bool,
     tax_idx: usize,
+    editing_id: Option<String>,
+    orig_number: String,
     status: String,
     busy: bool,
     focused_once: bool,
@@ -107,11 +109,58 @@ impl CreateForm {
             extra3,
             kind_private: true,
             tax_idx: 1,
+            editing_id: None,
+            orig_number: String::new(),
             status: String::new(),
             busy: false,
             focused_once: false,
             _subs: subs,
         }
+    }
+
+    /// Prefill the form from an existing list row → "Modifier" mode (PUT).
+    pub fn edit(
+        kind: FormKind,
+        client: Client,
+        row: &Map<String, Value>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut this = Self::new(kind, client, cx);
+        let s = |k: &str| {
+            row.get(k)
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string()
+        };
+        this.editing_id = row.get("id").and_then(|v| v.as_str()).map(String::from);
+        this.name.update(cx, |i, cx| i.set_text(s("name"), cx));
+        match kind {
+            FormKind::Client => {
+                this.extra1.update(cx, |i, cx| i.set_text(s("ifu"), cx));
+                this.extra2.update(cx, |i, cx| i.set_text(s("phone"), cx));
+                this.extra3.update(cx, |i, cx| i.set_text(s("email"), cx));
+                this.kind_private = s("kind") != "public";
+                this.orig_number = s("number");
+            }
+            FormKind::Supplier => {
+                this.extra1.update(cx, |i, cx| i.set_text(s("phone"), cx));
+                this.extra2.update(cx, |i, cx| i.set_text(s("email"), cx));
+                this.extra3.update(cx, |i, cx| i.set_text(s("address"), cx));
+            }
+            FormKind::Product => {
+                this.extra1
+                    .update(cx, |i, cx| i.set_text(s("reference"), cx));
+                this.extra2
+                    .update(cx, |i, cx| i.set_text(s("sale_price"), cx));
+                if let Some(ix) = TAX_GROUPS
+                    .iter()
+                    .position(|g| format!("{g:?}") == s("tax_group"))
+                {
+                    this.tax_idx = ix;
+                }
+            }
+        }
+        this
     }
 
     fn fail(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -139,7 +188,11 @@ impl CreateForm {
                     return self.fail("L'adresse email n'est pas valide.", cx);
                 }
                 json!({
-                    "number": format!("CL-{}", &uuid::Uuid::new_v4().to_string()[..8]),
+                    "number": if self.editing_id.is_some() {
+                        self.orig_number.clone()
+                    } else {
+                        format!("CL-{}", &uuid::Uuid::new_v4().to_string()[..8])
+                    },
                     "kind": if self.kind_private { "private" } else { "public" },
                     "name": name,
                     "ifu": opt(f1),
@@ -184,14 +237,18 @@ impl CreateForm {
         self.status = "Enregistrement en cours…".into();
         cx.notify();
         let api = self.client.clone();
-        let path = match self.kind {
+        let base = match self.kind {
             FormKind::Client => "/clients",
             FormKind::Supplier => "/suppliers",
             FormKind::Product => "/products",
         };
+        let editing_id = self.editing_id.clone();
         cx.spawn(
             async move |this: WeakEntity<CreateForm>, cx: &mut AsyncApp| {
-                let r = api.post(path, body).await;
+                let r = match &editing_id {
+                    Some(id) => api.put(&format!("{base}/{id}"), body).await,
+                    None => api.post(base, body).await,
+                };
                 this.update(cx, |this, cx| {
                     this.busy = false;
                     match r {
@@ -218,7 +275,11 @@ fn opt(s: String) -> Option<String> {
 impl EventEmitter<Saved> for CreateForm {}
 impl EventEmitter<Cancelled> for CreateForm {}
 
-fn choice(id: (&'static str, usize), label: &str, selected: bool) -> gpui::Stateful<gpui::Div> {
+fn choice(
+    id: (&'static str, usize),
+    label: &str,
+    selected: bool,
+) -> gpui_component::button::Button {
     button(
         id,
         if selected {
@@ -243,10 +304,13 @@ impl Render for CreateForm {
         let is_client = self.kind == FormKind::Client;
         let is_supplier = self.kind == FormKind::Supplier;
         let mut form = card().flex_1().gap_4().child(title(
-            match self.kind {
-                FormKind::Client => "Nouveau client",
-                FormKind::Supplier => "Nouveau fournisseur",
-                FormKind::Product => "Nouveau produit",
+            match (self.editing_id.is_some(), self.kind) {
+                (true, FormKind::Client) => "Modifier le client",
+                (true, FormKind::Supplier) => "Modifier le fournisseur",
+                (true, FormKind::Product) => "Modifier le produit",
+                (false, FormKind::Client) => "Nouveau client",
+                (false, FormKind::Supplier) => "Nouveau fournisseur",
+                (false, FormKind::Product) => "Nouveau produit",
             },
             Some(
                 "Les champs marqués * sont obligatoires. Touche Tab pour passer au champ suivant.",
@@ -285,16 +349,12 @@ impl Render for CreateForm {
                     div()
                         .flex()
                         .gap_2()
-                        .child(choice(("kind", 0), "Privé", self.kind_private).on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _e, _w, cx| {
+                        .child(choice(("kind", 0), "Privé", self.kind_private).on_click(cx.listener(|this, _e, _w, cx| {
                                 this.kind_private = true;
                                 cx.notify();
                             }),
                         ))
-                        .child(choice(("kind", 1), "Public", !self.kind_private).on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _e, _w, cx| {
+                        .child(choice(("kind", 1), "Public", !self.kind_private).on_click(cx.listener(|this, _e, _w, cx| {
                                 this.kind_private = false;
                                 cx.notify();
                             }),
@@ -304,13 +364,12 @@ impl Render for CreateForm {
             let mut groups = div().flex().flex_wrap().gap_2();
             for (i, g) in TAX_GROUPS.iter().enumerate() {
                 groups = groups.child(
-                    choice(("tax", i), tax_label(*g), self.tax_idx == i).on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _e, _w, cx| {
+                    choice(("tax", i), tax_label(*g), self.tax_idx == i).on_click(cx.listener(
+                        move |this, _e, _w, cx| {
                             this.tax_idx = i;
                             cx.notify();
-                        }),
-                    ),
+                        },
+                    )),
                 );
             }
             form = form
@@ -344,16 +403,11 @@ impl Render for CreateForm {
                         },
                         Kind::Primary,
                     )
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _e, _w, cx| this.save(cx)),
-                    ),
+                    .on_click(cx.listener(|this, _e, _w, cx| this.save(cx))),
                 )
                 .child(
-                    button("form-cancel", "Annuler", Kind::Secondary).on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|_this, _e, _w, cx| cx.emit(Cancelled)),
-                    ),
+                    button("form-cancel", "Annuler", Kind::Secondary)
+                        .on_click(cx.listener(|_this, _e, _w, cx| cx.emit(Cancelled))),
                 ),
         )
         .child(status_line(&self.status))

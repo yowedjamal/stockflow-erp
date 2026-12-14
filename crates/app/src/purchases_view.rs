@@ -3,8 +3,8 @@
 //! live in the shell toolbar (editor + supplier form).
 
 use gpui::{
-    div, px, rgb, AsyncApp, Context, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    Render, SharedString, StatefulInteractiveElement, Styled, WeakEntity, Window,
+    div, px, rgb, AsyncApp, Context, InteractiveElement, IntoElement, ParentElement, Render,
+    SharedString, StatefulInteractiveElement, Styled, WeakEntity, Window,
 };
 use serde_json::{Map, Value};
 
@@ -170,17 +170,14 @@ impl Render for PurchasesView {
                         Kind::Secondary
                     },
                 )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _e, _w, cx| {
-                        this.tab = *t;
-                        this.detail = None;
-                        this.confirm_cancel = false;
-                        this.status = String::new();
-                        this.load(cx);
-                        cx.notify();
-                    }),
-                ),
+                .on_click(cx.listener(move |this, _e, _w, cx| {
+                    this.tab = *t;
+                    this.detail = None;
+                    this.confirm_cancel = false;
+                    this.status = String::new();
+                    this.load(cx);
+                    cx.notify();
+                })),
             );
         }
 
@@ -256,12 +253,9 @@ impl Render for PurchasesView {
                             .child(cell_text("status", &Value::String(st))),
                     )
                     .child(div().flex_1().child(total))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _e, _w, cx| {
-                            this.open(id.clone(), cx);
-                        }),
-                    ),
+                    .on_click(cx.listener(move |this, _e, _w, cx| {
+                        this.open(id.clone(), cx);
+                    })),
             );
         }
 
@@ -326,10 +320,7 @@ impl Render for PurchasesView {
                                 "Réceptionner (entrée en stock)",
                                 Kind::Primary,
                             )
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _e, _w, cx| this.act("receive", cx)),
-                            ),
+                            .on_click(cx.listener(|this, _e, _w, cx| this.act("receive", cx))),
                         )
                         .child(
                             button(
@@ -341,10 +332,7 @@ impl Render for PurchasesView {
                                 },
                                 Kind::Danger,
                             )
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _e, _w, cx| this.act("cancel", cx)),
-                            ),
+                            .on_click(cx.listener(|this, _e, _w, cx| this.act("cancel", cx))),
                         ),
                 );
             }

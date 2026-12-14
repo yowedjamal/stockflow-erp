@@ -1,7 +1,7 @@
 use gpui::{
     div, linear_color_stop, linear_gradient, px, rgb, AppContext, AsyncApp, Context, Entity,
-    EventEmitter, Focusable, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
-    Styled, Subscription, WeakEntity, Window,
+    EventEmitter, Focusable, IntoElement, ParentElement, Render, Styled, Subscription, WeakEntity,
+    Window,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
 
@@ -179,10 +179,7 @@ impl Render for LoginView {
                             },
                             Kind::Primary,
                         )
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _e, _w, cx| this.do_login(cx)),
-                        ),
+                        .on_click(cx.listener(|this, _e, _w, cx| this.do_login(cx))),
                     )
                     .child(status_line(&self.status)),
             );

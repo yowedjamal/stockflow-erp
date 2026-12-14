@@ -150,6 +150,28 @@ impl Client {
         .await
     }
 
+    /// DELETE — endpoints return 204 No Content on success.
+    #[allow(dead_code)] // wired by list CRUD actions
+    pub async fn del(&self, path: &str) -> anyhow::Result<Value> {
+        let c = self.clone();
+        let path = path.to_string();
+        bridge(async move {
+            let resp = c
+                .http
+                .delete(format!("{BASE}{path}"))
+                .bearer_auth(&c.token)
+                .send()
+                .await?;
+            let status = resp.status();
+            if !status.is_success() {
+                let body = resp.text().await.unwrap_or_default();
+                anyhow::bail!("{}: {}", status, body);
+            }
+            Ok(Value::Null)
+        })
+        .await
+    }
+
     pub async fn post(&self, path: &str, body: Value) -> anyhow::Result<Value> {
         let c = self.clone();
         let path = path.to_string();
