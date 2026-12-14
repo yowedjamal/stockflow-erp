@@ -1013,7 +1013,8 @@ pub async fn declaration(
     let g = |k: &str| c.get::<Option<String>, _>(k).unwrap_or_default();
 
     let tests = sqlx::query(
-        "SELECT test_number, invoice_type, status, code_mecef_dgi, qr_code
+        "SELECT test_number, invoice_type, status, code_mecef_dgi, qr_code,
+                request_payload, response_payload
          FROM fiscal_test_runs ORDER BY test_number",
     )
     .fetch_all(&state.pool)
@@ -1030,12 +1031,99 @@ pub async fn declaration(
         ));
     }
 
+    // Annexe 3 — one printable page per certified test invoice, QR visible.
+    // These are the "captures d'écran des factures de test" the DGI asks for.
+    let mut pages = String::new();
+    for t in &tests {
+        if t.get::<&str, _>("status") != "done" {
+            continue;
+        }
+        let n = t.get::<i64, _>("test_number");
+        let typ = t.get::<&str, _>("invoice_type");
+        let typ_label = match typ {
+            "FV" => "Facture de vente",
+            "FA" => "Facture d'avoir",
+            "EV" => "Facture de vente (exportation)",
+            "EA" => "Facture d'avoir (exportation)",
+            _ => typ,
+        };
+        let req: serde_json::Value = serde_json::from_str(
+            t.get::<Option<&str>, _>("request_payload").unwrap_or("null"),
+        )
+        .unwrap_or_default();
+        let resp: serde_json::Value = serde_json::from_str(
+            t.get::<Option<&str>, _>("response_payload").unwrap_or("null"),
+        )
+        .unwrap_or_default();
+        let client = req["client"]["name"]
+            .as_str()
+            .unwrap_or("Client de passage");
+        let mut lines = String::new();
+        for it in req["items"].as_array().cloned().unwrap_or_default() {
+            let qty = it["quantity"].as_f64().unwrap_or(0.);
+            let price = it["price"].as_f64().unwrap_or(0.);
+            let ts = it["taxSpecific"].as_f64().unwrap_or(0.);
+            lines.push_str(&format!(
+                "<tr><td>{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td>{}</td><td class=\"num\">{}</td></tr>",
+                esc_html(it["name"].as_str().unwrap_or("")),
+                fmt_qty(qty),
+                fmt_fcfa(price),
+                it["taxGroup"].as_str().unwrap_or(""),
+                fmt_fcfa(qty * price + ts),
+            ));
+        }
+        let total = resp["total"].as_f64().unwrap_or(0.);
+        let vat = resp["vab"].as_f64().unwrap_or(0.)
+            + resp["vad"].as_f64().unwrap_or(0.)
+            + resp["ts"].as_f64().unwrap_or(0.);
+        let nim = resp["nim"].as_str().unwrap_or("");
+        let counters = resp["counters"].as_str().unwrap_or("");
+        let code = t.get::<Option<&str>, _>("code_mecef_dgi").unwrap_or("—");
+        let qr_payload = t.get::<Option<&str>, _>("qr_code").unwrap_or_default();
+        let qr_html = match qrcode::QrCode::new(qr_payload.as_bytes()) {
+            Ok(q) => format!(
+                r#"<div style="width:110px;height:110px">{}</div>"#,
+                q.render::<qrcode::render::svg::Color>()
+                    .min_dimensions(110, 110)
+                    .build()
+            ),
+            Err(_) => String::new(),
+        };
+        pages.push_str(&format!(
+            r#"<div class="tp">
+<div class="tphead"><div><b>{cname}</b><br/>IFU {cifu}</div>
+<div style="text-align:right"><b>{typ_label} — test n°{n}</b><br/>Client : {client}<br/>{dt}</div></div>
+<table><tr><th>Article</th><th>Qté</th><th>Prix</th><th>Groupe</th><th>Total</th></tr>{lines}</table>
+<p class="num"><b>TVA : {vat} F &nbsp;·&nbsp; Total TTC : {total} F</b></p>
+<div class="fiscal"><div><b>Facture normalisée — éléments de sécurité MECeF / DGI</b><br/>
+NIM : {nim} &nbsp;·&nbsp; Compteurs : {counters} &nbsp;·&nbsp; Code : {code}</div>{qr_html}</div>
+</div>"#,
+            cname = esc_html(&g("name")),
+            cifu = s.ifu,
+            n = n,
+            typ_label = typ_label,
+            client = esc_html(client),
+            dt = esc_html(resp["dateTime"].as_str().unwrap_or("")),
+            lines = lines,
+            vat = fmt_fcfa(vat),
+            total = fmt_fcfa(total),
+            nim = esc_html(nim),
+            counters = esc_html(counters),
+            code = esc_html(code),
+            qr_html = qr_html,
+        ));
+    }
+
     let html = format!(
         r#"<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <title>Auto-déclaration SFE — {name}</title>
 <style>body{{font-family:system-ui;max-width:800px;margin:2rem auto}}
 table{{border-collapse:collapse;width:100%}}td,th{{border:1px solid #999;padding:4px 8px;text-align:left}}
-h1{{font-size:1.4rem}} h2{{font-size:1.1rem;margin-top:2rem}} .lbl{{color:#555;width:40%}}</style>
+h1{{font-size:1.4rem}} h2{{font-size:1.1rem;margin-top:2rem}} .lbl{{color:#555;width:40%}}
+.num{{text-align:right}} .tp{{border:1px solid #999;padding:18px;margin-top:1.5rem;page-break-before:always}}
+.tphead{{display:flex;justify-content:space-between;margin-bottom:12px}}
+.fiscal{{display:flex;justify-content:space-between;align-items:center;gap:1rem;border:2px solid #000;padding:10px;margin-top:12px}}
+@media print{{.tp{{page-break-before:always}}}}</style>
 </head><body>
 <h1>Déclaration de conformité — Auto-déclaration de SFE (e-MECeF)</h1>
 <h2>Informations sur le contribuable</h2>
@@ -1065,8 +1153,11 @@ h1{{font-size:1.4rem}} h2{{font-size:1.1rem;margin-top:2rem}} .lbl{{color:#555;w
 </table>
 <h2>Annexe 2 — Factures de test ({ntests}/20 certifiées)</h2>
 <table><tr><th>N° test</th><th>Type</th><th>Statut</th><th>Code MECeF DGI</th></tr>{rows}</table>
-<p>À compléter : captures d'écran des factures de test (code QR visible),
+<h2>Annexe 3 — Factures de test certifiées (code QR)</h2>
+<p>Chaque page suivante correspond à une facture de test certifiée —
+imprimez ce document ou capturez chaque page pour le dossier,
 puis envoi à <b>emecefbenin@finances.bj</b>.</p>
+{pages}
 </body></html>"#,
         name = g("name"),
         regime = g("tax_regime"),
@@ -1085,6 +1176,7 @@ puis envoi à <b>emecefbenin@finances.bj</b>.</p>
             .filter(|t| t.get::<&str, _>("status") == "done")
             .count(),
         rows = rows,
+        pages = pages,
     );
 
     Ok((
@@ -1094,4 +1186,35 @@ puis envoi à <b>emecefbenin@finances.bj</b>.</p>
         )],
         html,
     ))
+}
+
+fn esc_html(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// Thousands-separated FCFA amount for printed test invoices.
+fn fmt_fcfa(v: f64) -> String {
+    let i = v.round() as i64;
+    let s = i.abs().to_string();
+    let mut out = String::new();
+    for (k, ch) in s.chars().enumerate() {
+        if k > 0 && (s.len() - k).is_multiple_of(3) {
+            out.push(' ');
+        }
+        out.push(ch);
+    }
+    if i < 0 {
+        out.insert(0, '-');
+    }
+    out
+}
+
+fn fmt_qty(v: f64) -> String {
+    if v.fract() == 0.0 {
+        format!("{}", v as i64)
+    } else {
+        format!("{v}")
+    }
 }
