@@ -173,8 +173,8 @@ impl OnboardingView {
             .gap_8()
             .bg(linear_gradient(
                 160.,
-                linear_color_stop(rgb(0x2563eb), 0.),
-                linear_color_stop(rgb(0x0b1b52), 1.),
+                linear_color_stop(rgb(brand::BLUE), 0.),
+                linear_color_stop(rgb(brand::NAVY), 1.),
             ))
             .text_color(gpui::white())
             .child(
@@ -183,7 +183,7 @@ impl OnboardingView {
                     .items_center()
                     .gap_3()
                     .child(brand::mark_inverse(48.))
-                    .child(div().text_2xl().child(brand::APP_NAME)),
+                    .child(brand::wordmark(28., true)),
             )
             .child(
                 div()

@@ -1,4 +1,4 @@
-# StockFlow
+<p align="center"><img src="docs/logo.png" alt="Stockflow" width="420"></p>
 
 A modern, modular **stock & invoicing ERP** for distribution businesses in
 Benin — written in Rust, with **Bénin e-MECeF fiscal compliance** built in.

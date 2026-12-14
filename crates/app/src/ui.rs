@@ -63,11 +63,11 @@ pub mod c {
         border:      0xd3dbea, 0x24324d;
         text:        0x0f172a, 0xe8eefc;
         muted:       0x5b6b86, 0x8fa0bf;
-        accent:      0x2563eb, 0x3b82f6;
-        accent_dim:  0xdbe6ff, 0x1e3a6e;
-        accent_soft: 0xeaf1ff, 0x14264a;
-        sidebar:     0x0f2557, 0x080d19;
-        sidebar_hover: 0x1c3a85, 0x14203a;
+        accent:      0x005afd, 0x2f7bff;
+        accent_dim:  0xd6e4ff, 0x1e3a6e;
+        accent_soft: 0xe8f0ff, 0x14264a;
+        sidebar:     0x011239, 0x050a1a;
+        sidebar_hover: 0x0a2a6b, 0x14203a;
         ok:          0x059669, 0x34d399;
         danger:      0xdc2626, 0xf87171;
         #[allow(dead_code)]

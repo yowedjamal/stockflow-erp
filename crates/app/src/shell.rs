@@ -654,7 +654,7 @@ impl Render for ShellView {
                     .gap_3()
                     .pb_4()
                     .child(crate::brand::mark(36.))
-                    .child(div().text_xl().child(crate::brand::APP_NAME)),
+                    .child(crate::brand::wordmark(22., true)),
             );
 
         let mut nav = div()

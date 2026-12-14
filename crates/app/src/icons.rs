@@ -31,6 +31,7 @@ icons!(
     "sun",
     "moon",
     "logout",
+    "mark",
 );
 
 pub struct Assets;

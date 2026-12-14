@@ -12,3 +12,6 @@
 
 # artefacts de release
 /dist/
+
+# brouillons de generation du branding
+/_brand/

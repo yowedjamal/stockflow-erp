@@ -107,8 +107,8 @@ impl Render for LoginView {
                 .justify_between()
                 .bg(linear_gradient(
                     160.,
-                    linear_color_stop(rgb(0x2563eb), 0.),
-                    linear_color_stop(rgb(0x0b1b52), 1.),
+                    linear_color_stop(rgb(brand::BLUE), 0.),
+                    linear_color_stop(rgb(brand::NAVY), 1.),
                 ))
                 .text_color(gpui::white())
                 .child(
@@ -117,7 +117,7 @@ impl Render for LoginView {
                         .items_center()
                         .gap_3()
                         .child(brand::mark_inverse(52.))
-                        .child(div().text_3xl().child(brand::APP_NAME)),
+                        .child(brand::wordmark(32., true)),
                 )
                 .child(
                     div()
