@@ -9,3 +9,6 @@
 /_*.ps1
 /_*.png
 /_*.txt
+
+# artefacts de release
+/dist/
