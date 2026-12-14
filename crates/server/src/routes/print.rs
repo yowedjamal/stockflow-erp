@@ -283,18 +283,29 @@ async fn fiscal_block(pool: &SqlitePool, kind: &str, id: Uuid) -> String {
     let cert = opt(&r, "certificate_ref");
     let counters = opt(&r, "counters");
     let qr = opt(&r, "qr_code");
-    let qr_html = if qr.len() > 60
+    // The DGI's `qrCode` is the signed payload (F;NIM;CODE;IFU;DATETIME) —
+    // it must be rendered as an actual QR image on the printed invoice.
+    let qr_html = if qr.is_empty() {
+        String::new()
+    } else if qr.len() > 60
         && qr
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || "+/=".contains(c))
     {
+        // Defensive: a base64-encoded image came through instead of a payload.
         format!(
             r#"<img src="data:image/png;base64,{qr}" style="width:110px;height:110px" alt="QR MECeF"/>"#
         )
-    } else if !qr.is_empty() {
-        format!("<div><b>QR :</b> {}</div>", esc(&qr))
     } else {
-        String::new()
+        match qrcode::QrCode::new(qr.as_bytes()) {
+            Ok(code) => format!(
+                r#"<div style="width:110px;height:110px">{}</div>"#,
+                code.render::<qrcode::render::svg::Color>()
+                    .min_dimensions(110, 110)
+                    .build()
+            ),
+            Err(_) => format!("<div><b>QR :</b> {}</div>", esc(&qr)),
+        }
     };
     format!(
         r#"<div class="fiscal"><div><b>Facture normalisée — éléments de sécurité MECeF / DGI</b><br/>

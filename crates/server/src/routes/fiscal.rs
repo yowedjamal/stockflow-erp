@@ -324,42 +324,84 @@ struct Http {
     token: String,
 }
 
+/// Read a response as JSON, keeping status + raw body in the error so a
+/// failure is diagnosable instead of a bare "null".
+async fn read_json(r: reqwest::Response) -> Result<serde_json::Value, String> {
+    let status = r.status();
+    let text = r
+        .text()
+        .await
+        .map_err(|e| format!("lecture réponse : {e}"))?;
+    serde_json::from_str(&text).map_err(|_| {
+        format!(
+            "HTTP {status} — réponse non-JSON : {}",
+            &text[..text.len().min(300)]
+        )
+    })
+}
+
 impl Http {
     async fn post_invoice(&self, payload: &serde_json::Value) -> Result<serde_json::Value, String> {
-        self.client
-            .post(format!("{}/api/invoice", self.base))
-            .bearer_auth(&self.token)
-            .json(payload)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?
-            .json::<serde_json::Value>()
-            .await
-            .map_err(|e| e.to_string())
+        for attempt in 0..2 {
+            let sent = self
+                .client
+                .post(format!("{}/api/invoice", self.base))
+                .bearer_auth(&self.token)
+                .json(payload)
+                .send()
+                .await;
+            match sent {
+                Err(e) if attempt == 0 && e.is_connect() => {
+                    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+                    continue;
+                }
+                Err(e) => return Err(format!("envoi requête : {e}")),
+                Ok(r) => return read_json(r).await,
+            }
+        }
+        unreachable!()
     }
 
     async fn put(&self, uid: &str, op: &str) -> Result<serde_json::Value, String> {
-        self.client
-            .put(format!("{}/api/invoice/{uid}/{op}", self.base))
-            .bearer_auth(&self.token)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?
-            .json::<serde_json::Value>()
-            .await
-            .map_err(|e| e.to_string())
+        // Retry once on transport failure — local DNS drops are transient and
+        // a pending uid must reach confirm/cancel or the invoice is lost.
+        for attempt in 0..2 {
+            let sent = self
+                .client
+                .put(format!("{}/api/invoice/{uid}/{op}", self.base))
+                .bearer_auth(&self.token)
+                .send()
+                .await;
+            match sent {
+                Err(e) if attempt == 0 && e.is_connect() => {
+                    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+                    continue;
+                }
+                Err(e) => return Err(format!("envoi requête : {e}")),
+                Ok(r) => return read_json(r).await,
+            }
+        }
+        unreachable!()
     }
 
     async fn get(&self, path: &str) -> Result<serde_json::Value, String> {
-        self.client
-            .get(format!("{}{path}", self.base))
-            .bearer_auth(&self.token)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?
-            .json::<serde_json::Value>()
-            .await
-            .map_err(|e| e.to_string())
+        for attempt in 0..2 {
+            let sent = self
+                .client
+                .get(format!("{}{path}", self.base))
+                .bearer_auth(&self.token)
+                .send()
+                .await;
+            match sent {
+                Err(e) if attempt == 0 && e.is_connect() => {
+                    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+                    continue;
+                }
+                Err(e) => return Err(format!("envoi requête : {e}")),
+                Ok(r) => return read_json(r).await,
+            }
+        }
+        unreachable!()
     }
 }
 
@@ -432,11 +474,16 @@ pub async fn certify(
         );
     };
 
-    // Phase 2 — confirm, get the security elements.
-    let sec = http
-        .put(&uid, "confirm")
-        .await
-        .unwrap_or(serde_json::Value::Null);
+    // Phase 2 — confirm, get the security elements. Keep the real transport
+    // error in the journal when it fails (it used to be swallowed as null).
+    let sec_result = http.put(&uid, "confirm").await;
+    let confirm_err = sec_result.as_ref().err().cloned();
+    let sec = sec_result.unwrap_or(serde_json::Value::Null);
+    let stored = if let Some(e) = &confirm_err {
+        serde_json::json!({"confirm_error": e})
+    } else {
+        sec.clone()
+    };
     let error_code = sec.get("errorCode").and_then(|v| v.as_str()).unwrap_or("");
     let ok = sec.get("qrCode").is_some() || error_code == "0" || error_code == "S0";
     let status = if ok { "done" } else { "failed" };
@@ -451,7 +498,7 @@ pub async fn certify(
          WHERE id=?7",
     )
     .bind(status)
-    .bind(sec.to_string())
+    .bind(stored.to_string())
     .bind(&cert_ref)
     .bind(sec.get("qrCode").and_then(|v| v.as_str()))
     .bind(sec.get("counters").and_then(|v| v.as_str()))
