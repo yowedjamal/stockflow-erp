@@ -114,7 +114,7 @@ impl FromRequestParts<Arc<AppState>> for AuthUser {
             id: Uuid::parse_str(row.get::<&str, _>("id")).unwrap_or_default(),
             login: row.get("login"),
             display_name: row.get("display_name"),
-            role_id: Uuid::parse_str(row.get::<&str, _>("role_id")).unwrap_or_default(),
+            role_id: row.get("role_id"),
             agent_id: row
                 .get::<Option<&str>, _>("agent_id")
                 .and_then(|s| Uuid::parse_str(s).ok()),
@@ -130,7 +130,7 @@ impl FromRequestParts<Arc<AppState>> for AuthUser {
 
         let grant_rows =
             sqlx::query("SELECT module, permissions FROM role_grants WHERE role_id = ?1")
-                .bind(user.role_id.to_string())
+                .bind(&user.role_id)
                 .fetch_all(&state.pool)
                 .await
                 .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
@@ -143,7 +143,7 @@ impl FromRequestParts<Arc<AppState>> for AuthUser {
                 let permissions: Vec<Permission> =
                     serde_json::from_str(r.get::<&str, _>("permissions")).ok()?;
                 Some(ModuleGrant {
-                    role_id: user.role_id,
+                    role_id: user.role_id.clone(),
                     module,
                     permissions,
                 })
@@ -244,7 +244,7 @@ pub async fn login(
         id: Uuid::parse_str(row.get::<&str, _>("id")).unwrap_or_default(),
         login: row.get("login"),
         display_name: row.get("display_name"),
-        role_id: Uuid::parse_str(row.get::<&str, _>("role_id")).unwrap_or_default(),
+        role_id: row.get("role_id"),
         agent_id: row
             .get::<Option<&str>, _>("agent_id")
             .and_then(|s| Uuid::parse_str(s).ok()),
@@ -252,7 +252,7 @@ pub async fn login(
         is_active: row.get::<i64, _>("is_active") != 0,
         created_at: chrono::Utc::now(),
     };
-    let grants = load_grants(&state.pool, user.role_id).await;
+    let grants = load_grants(&state.pool, &user.role_id).await;
     Ok(Json(Session {
         token,
         user,
@@ -261,9 +261,9 @@ pub async fn login(
     }))
 }
 
-async fn load_grants(pool: &SqlitePool, role_id: Uuid) -> Vec<ModuleGrant> {
+async fn load_grants(pool: &SqlitePool, role_id: &str) -> Vec<ModuleGrant> {
     let rows = sqlx::query("SELECT module, permissions FROM role_grants WHERE role_id = ?1")
-        .bind(role_id.to_string())
+        .bind(role_id)
         .fetch_all(pool)
         .await
         .unwrap_or_default();
@@ -274,7 +274,7 @@ async fn load_grants(pool: &SqlitePool, role_id: Uuid) -> Vec<ModuleGrant> {
             let permissions: Vec<Permission> =
                 serde_json::from_str(r.get::<&str, _>("permissions")).ok()?;
             Some(ModuleGrant {
-                role_id,
+                role_id: role_id.to_string(),
                 module,
                 permissions,
             })

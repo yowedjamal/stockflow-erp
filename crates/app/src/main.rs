@@ -23,6 +23,7 @@ mod invoice;
 mod login;
 mod onboarding;
 mod purchases_view;
+mod roles_view;
 mod shell;
 mod till_view;
 mod ui;

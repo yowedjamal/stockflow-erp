@@ -24,6 +24,7 @@ use crate::ui::{
     button, c, cell_text, column_hidden, column_label, column_rank, friendly_error, header,
     status_line, title, Kind,
 };
+use crate::roles_view::RolesView;
 use crate::users_view::UsersView;
 use best_domain::{Module, ModuleGrant, Session};
 
@@ -74,7 +75,8 @@ pub struct ShellView {
     finance: Option<Entity<FinanceView>>,
     users: Option<Entity<UsersView>>,
     audit: Option<Entity<AuditView>>,
-    admin_tab: usize, // 0 = utilisateurs, 1 = import, 2 = journal d'audit
+    roles: Option<Entity<RolesView>>,
+    admin_tab: usize, // 0 = utilisateurs, 1 = import, 2 = audit, 3 = rôles
     form: Option<Entity<CreateForm>>,
     search: Entity<TextInput>,
     table: Option<Entity<TableState<JsonTable>>>,
@@ -108,6 +110,7 @@ impl ShellView {
             finance: None,
             users: None,
             audit: None,
+            roles: None,
             admin_tab: 0,
             form: None,
             search,
@@ -240,6 +243,8 @@ impl ShellView {
         self.purchases = None;
         self.finance = None;
         self.users = None;
+        self.audit = None;
+        self.roles = None;
         self.form = None;
         self.load(cx);
         cx.notify();
@@ -767,6 +772,9 @@ impl Render for ShellView {
         if self.audit.is_none() && module_id == "admin" {
             self.audit = Some(cx.new(|cx| AuditView::new(self.client.clone(), cx)));
         }
+        if self.roles.is_none() && module_id == "admin" {
+            self.roles = Some(cx.new(|cx| RolesView::new(self.client.clone(), cx)));
+        }
         if self.till.is_none() && module_id == "pos" {
             self.till = Some(cx.new(|cx| TillView::new(self.client.clone(), cx)));
         }
@@ -894,6 +902,26 @@ impl Render for ShellView {
                                     cx.notify();
                                 },
                             )),
+                        )
+                        .child(
+                            button(
+                                "atab-roles",
+                                "Rôles",
+                                if self.admin_tab == 3 {
+                                    Kind::Primary
+                                } else {
+                                    Kind::Secondary
+                                },
+                            )
+                            .on_click(cx.listener(
+                                |this, _e, _w, cx| {
+                                    this.admin_tab = 3;
+                                    if let Some(r) = &this.roles {
+                                        r.update(cx, |r, cx| r.load(cx));
+                                    }
+                                    cx.notify();
+                                },
+                            )),
                         ),
                 )
                 .child(scroll("admin-scroll").child(if self.admin_tab == 1 {
@@ -903,6 +931,11 @@ impl Render for ShellView {
                         .unwrap_or_else(|| div().into_any_element())
                 } else if self.admin_tab == 2 {
                     self.audit
+                        .clone()
+                        .map(|e| e.into_any_element())
+                        .unwrap_or_else(|| div().into_any_element())
+                } else if self.admin_tab == 3 {
+                    self.roles
                         .clone()
                         .map(|e| e.into_any_element())
                         .unwrap_or_else(|| div().into_any_element())

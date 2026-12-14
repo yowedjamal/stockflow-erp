@@ -8,7 +8,7 @@ pub struct User {
     pub id: Uuid,
     pub login: String,
     pub display_name: String,
-    pub role_id: Uuid,
+    pub role_id: String, // TEXT ids — "role-supervisor" as well as uuids
     pub agent_id: Option<Uuid>, // seller identity recorded on invoices
     pub is_supervisor: bool,
     pub is_active: bool,
@@ -17,7 +17,7 @@ pub struct User {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Role {
-    pub id: Uuid,
+    pub id: String, // TEXT ids — "role-supervisor" as well as uuids
     pub name: String, // was DROITS.libprofil
     pub description: String,
 }
@@ -55,7 +55,7 @@ pub enum Permission {
 /// One role's rights on one module (was HABILLITATION row).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModuleGrant {
-    pub role_id: Uuid,
+    pub role_id: String,
     pub module: Module,
     pub permissions: Vec<Permission>,
 }

@@ -135,5 +135,10 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/users", get(users::list).post(users::create))
         .route("/users/{id}", axum::routing::put(users::update))
         .route("/users/{id}/reset-password", post(users::reset_password))
-        .route("/roles", get(users::list_roles))
+        .route("/roles", get(users::list_roles).post(users::create_role))
+        .route("/roles/{id}", axum::routing::delete(users::delete_role))
+        .route(
+            "/roles/{id}/grants",
+            get(users::role_grants).put(users::put_role_grants),
+        )
 }
