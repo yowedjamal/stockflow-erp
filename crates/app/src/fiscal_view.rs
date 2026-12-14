@@ -21,7 +21,9 @@ pub struct FiscalView {
     auto_normalize: bool,
     embedded: bool,
     status: String,
+    status_detail: String,
     emcf_status: String,
+    emcf_detail: String,
     tests: Vec<(i64, String, String, String)>, // n°, type, status, code
     busy: bool,
 }
@@ -61,7 +63,9 @@ impl FiscalView {
             auto_normalize: false,
             embedded: false,
             status: String::new(),
+            status_detail: String::new(),
             emcf_status: String::new(),
+            emcf_detail: String::new(),
             tests: Vec::new(),
             busy: false,
         };
@@ -147,10 +151,16 @@ impl FiscalView {
                 let r = api.put("/fiscal/settings", body).await;
                 this.update(cx, |this, cx| {
                     this.busy = false;
-                    this.status = match r {
-                        Ok(_) => "✓ Paramètres enregistrés.".into(),
-                        Err(e) => friendly_error(&e),
-                    };
+                    match r {
+                        Ok(_) => {
+                            this.status = "✓ Paramètres enregistrés.".into();
+                            this.status_detail.clear();
+                        }
+                        Err(e) => {
+                            this.status_detail = format!("Détail : {e:#}");
+                            this.status = friendly_error(&e);
+                        }
+                    }
                     cx.notify();
                 })
                 .ok();
@@ -162,17 +172,19 @@ impl FiscalView {
     fn probe(&mut self, cx: &mut Context<Self>) {
         let api = self.client.clone();
         self.emcf_status = "Test en cours…".into();
+        self.emcf_detail.clear();
         cx.notify();
         cx.spawn(
             async move |this: WeakEntity<FiscalView>, cx: &mut AsyncApp| {
                 let r = api.get("/fiscal/status").await;
                 this.update(cx, |this, cx| {
-                    this.emcf_status = match r {
+                    match r {
                         Ok(v) => {
+                            this.emcf_detail = format!("Réponse DGI : {v}");
                             let valid = v["tokenValid"].as_bool().unwrap_or_else(|| {
                                 v["tokenValid"].as_str().is_some_and(|s| s == "true")
                             });
-                            if valid {
+                            this.emcf_status = if valid {
                                 format!(
                                     "✓ Clé valide — IFU {} · machine {}",
                                     v["ifu"].as_str().unwrap_or("?"),
@@ -180,10 +192,13 @@ impl FiscalView {
                                 )
                             } else {
                                 "⚠ La DGI répond, mais la clé n'est pas encore valide (elle s'active à sa date de début — demandez la date à la DGI).".into()
-                            }
+                            };
                         }
-                        Err(e) => dgi_error(&e),
-                    };
+                        Err(e) => {
+                            this.emcf_detail = format!("Détail : {e:#}");
+                            this.emcf_status = dgi_error(&e);
+                        }
+                    }
                     cx.notify();
                 })
                 .ok();
@@ -202,6 +217,7 @@ impl FiscalView {
                 let r = api.post("/fiscal/test-suite", json!({})).await;
                 if let Err(e) = r {
                     this.update(cx, |this, cx| {
+                        this.status_detail = format!("Détail : {e:#}");
                         this.status = dgi_error(&e);
                         cx.notify();
                     })
@@ -418,7 +434,13 @@ impl Render for FiscalView {
             } else {
                 c::muted()
             }))
-            .child(self.emcf_status.clone()));
+            .child(self.emcf_status.clone()))
+            .children((!self.emcf_detail.is_empty()).then(|| {
+                div()
+                    .text_xs()
+                    .text_color(rgb(c::muted()))
+                    .child(self.emcf_detail.clone())
+            }));
 
         // ---- card 2 : tests ----
         let done = self.tests.iter().filter(|(_, _, s, _)| s == "done").count();
@@ -521,5 +543,11 @@ impl Render for FiscalView {
                 vec![card2, card3]
             })
             .child(status_line(&self.status))
+            .children((!self.status_detail.is_empty()).then(|| {
+                div()
+                    .text_xs()
+                    .text_color(rgb(c::muted()))
+                    .child(self.status_detail.clone())
+            }))
     }
 }

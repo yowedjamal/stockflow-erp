@@ -19,6 +19,7 @@ pub struct Combo {
     items: Vec<String>,
     selected: Option<usize>,
     open: bool,
+    open_up: bool,
     filter: Entity<TextInput>,
     _subs: Vec<Subscription>,
 }
@@ -43,6 +44,7 @@ impl Combo {
             items: Vec::new(),
             selected: None,
             open: false,
+            open_up: false,
             filter,
             _subs: subs,
         }
@@ -116,9 +118,12 @@ impl Render for Combo {
             .child(div().text_color(rgb(c::muted())).child("▾"))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _e, window, cx| {
+                cx.listener(|this, e: &gpui::MouseDownEvent, window, cx| {
                     this.open = !this.open;
                     if this.open {
+                        // Not enough room below the trigger → open upward.
+                        let below = window.viewport_size().height - e.position.y;
+                        this.open_up = below < px(430.);
                         window.focus(&this.filter.read(cx).focus);
                     }
                     cx.notify();
@@ -131,7 +136,6 @@ impl Render for Combo {
             let mut list = div()
                 .id("combo-list")
                 .absolute()
-                .top(px(44.))
                 .left_0()
                 .w_full()
                 .min_w(px(280.))
@@ -147,6 +151,11 @@ impl Render for Combo {
                 .border_color(rgb(c::accent()))
                 .occlude()
                 .child(self.filter.clone());
+            list = if self.open_up {
+                list.bottom(px(44.))
+            } else {
+                list.top(px(44.))
+            };
             if m.is_empty() {
                 list = list.child(
                     div()

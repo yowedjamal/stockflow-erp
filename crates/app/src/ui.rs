@@ -406,6 +406,37 @@ pub fn column_width(key: &str) -> f32 {
     }
 }
 
+/// Text columns that stretch to fill free space instead of fixed px.
+pub fn column_flex(key: &str) -> bool {
+    matches!(
+        key,
+        "name"
+            | "label"
+            | "client_name"
+            | "supplier_name"
+            | "address"
+            | "email"
+            | "charge_name"
+            | "display_name"
+    )
+}
+
+/// Sized cell for one grid column: text columns flex, others keep fixed width.
+/// Money columns right-align. Caller adds `.child(cell_text(..))`.
+pub fn grid_col(key: &str) -> Div {
+    let d = div().pr_3().overflow_hidden();
+    let d = if column_flex(key) {
+        d.flex_1().min_w(px(140.))
+    } else {
+        d.w(px(column_width(key)))
+    };
+    if is_money(key) {
+        d.flex().justify_end().text_right()
+    } else {
+        d
+    }
+}
+
 fn status_fr(s: &str) -> Option<&'static str> {
     Some(match s {
         "draft" => "Brouillon",

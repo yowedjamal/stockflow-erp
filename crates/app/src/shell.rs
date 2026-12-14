@@ -18,7 +18,7 @@ use crate::purchases_view::PurchasesView;
 use crate::till_view::TillView;
 use crate::ui::{
     button, c, cell_text, column_hidden, column_label, column_rank, column_width, friendly_error,
-    header, status_line, title, Kind,
+    grid_col, header, status_line, title, Kind,
 };
 use crate::users_view::UsersView;
 use best_domain::{Module, ModuleGrant, Session};
@@ -278,11 +278,9 @@ impl ShellView {
         let mut head = div().flex().bg(rgb(c::head())).px_3().py_2();
         for h in &cols {
             head = head.child(
-                div()
-                    .w(px(column_width(h)))
-                    .pr_3()
-                    .overflow_hidden()
+                grid_col(h)
                     .text_sm()
+                    .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(rgb(c::muted()))
                     .child(column_label(h)),
             );
@@ -302,12 +300,8 @@ impl ShellView {
                 .bg(rgb(if i % 2 == 0 { c::row_a() } else { c::row_b() }))
                 .hover(|s| s.bg(rgb(c::accent_dim())));
             for h in &cols {
-                line = line.child(
-                    div()
-                        .w(px(column_width(h)))
-                        .overflow_hidden()
-                        .child(cell_text(h, row.get(*h).unwrap_or(&Value::Null))),
-                );
+                line = line
+                    .child(grid_col(h).child(cell_text(h, row.get(*h).unwrap_or(&Value::Null))));
             }
             body = body.child(line);
         }
@@ -331,7 +325,8 @@ impl ShellView {
                             .flex()
                             .flex_col()
                             .h_full()
-                            .w(px(total_w))
+                            .w_full()
+                            .min_w(px(total_w))
                             .child(head)
                             .child(body),
                     ),

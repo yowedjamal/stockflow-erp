@@ -11,7 +11,7 @@ use crate::api::Client;
 use crate::combo::Combo;
 use crate::input::TextInput;
 use crate::ui::{
-    button, c, cell_text, column_label, column_width, friendly_error, status_line, Kind,
+    button, c, cell_text, column_label, column_width, friendly_error, grid_col, status_line, Kind,
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -217,11 +217,9 @@ impl FinanceView {
         let mut head = div().flex().bg(rgb(c::head())).px_3().py_2();
         for k in ks {
             head = head.child(
-                div()
-                    .w(px(column_width(k)))
-                    .pr_3()
-                    .overflow_hidden()
+                grid_col(k)
                     .text_sm()
+                    .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(rgb(c::muted()))
                     .child(column_label(k)),
             );
@@ -258,7 +256,7 @@ impl FinanceView {
                     .is_some_and(|d| d < today.as_str());
             for k in ks {
                 let v = row.get(*k).unwrap_or(&Value::Null);
-                let mut cell = div().w(px(column_width(k))).overflow_hidden();
+                let mut cell = grid_col(k);
                 if overdue && *k == "due_date" {
                     cell = cell.text_color(rgb(c::danger()));
                 }
@@ -296,7 +294,8 @@ impl FinanceView {
                             .flex()
                             .flex_col()
                             .h_full()
-                            .w(px(total_w))
+                            .w_full()
+                            .min_w(px(total_w))
                             .child(head)
                             .child(body),
                     ),
