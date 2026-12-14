@@ -64,7 +64,7 @@ pub async fn list_roles(
 #[derive(Deserialize)]
 pub struct UserUpdate {
     display_name: String,
-    role_id: Uuid,
+    role_id: String, // TEXT ids — "role-supervisor" as well as uuids
     is_active: bool,
 }
 
@@ -165,7 +165,7 @@ pub struct UserInput {
     login: String,
     display_name: String,
     password: String,
-    role_id: Uuid,
+    role_id: String, // TEXT ids — "role-supervisor" as well as uuids
 }
 
 /// Create a user — replaces the legacy UTILISATEUR table where the password
