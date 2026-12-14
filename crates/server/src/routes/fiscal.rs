@@ -379,6 +379,10 @@ impl Http {
                 .client
                 .put(format!("{}/api/invoice/{uid}/{op}", self.base))
                 .bearer_auth(&self.token)
+                // IIS in front of the DGI API demands Content-Length even on
+                // empty confirms — an empty .body() alone doesn't emit it.
+                .header(reqwest::header::CONTENT_LENGTH, "0")
+                .body("")
                 .send()
                 .await;
             match sent {
@@ -836,6 +840,9 @@ pub async fn run_test_suite(
             .execute(&pool)
             .await
             .ok();
+        // codeMECeFDGI of each confirmed test — credit notes (FA/EA) must
+        // reference the code of the invoice they cancel.
+        let mut codes: std::collections::HashMap<i64, String> = Default::default();
         for (n, typ, items, aib, client_named) in test_cases() {
             let total: i64 = items
                 .iter()
@@ -865,9 +872,42 @@ pub async fn run_test_suite(
                     "ifu": settings.ifu, "name": "Client TEST SFE", "contact": "96000000",
                 });
             }
+            // Avoirs (FA/EA) reference the codeMECeFDGI of the invoice they
+            // cancel — per the DGI test matrix: 6 cancels 5, 18 cancels 16,
+            // 20 cancels 19.
+            let ref_of = match n {
+                6 => Some(5),
+                18 => Some(16),
+                20 => Some(19),
+                _ => None,
+            };
 
             let run_id = Uuid::new_v4();
-            let first = http.post_invoice(&payload).await;
+            let mut first = match ref_of {
+                Some(r) => match codes.get(&r) {
+                    Some(code) => {
+                        payload["reference"] = serde_json::json!(code);
+                        http.post_invoice(&payload).await
+                    }
+                    None => Err(format!(
+                        "test #{r} non certifié — impossible de référencer la facture d'origine"
+                    )),
+                },
+                None => http.post_invoice(&payload).await,
+            };
+            // A freshly-confirmed source invoice takes a moment to be found
+            // ("facture originale introuvable") — retry while it propagates.
+            for _ in 0..3 {
+                let missing_ref = matches!(
+                    &first,
+                    Ok(v) if v.get("errorCode").and_then(|c| c.as_str()) == Some("11")
+                );
+                if !missing_ref {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                first = http.post_invoice(&payload).await;
+            }
             let uid = first
                 .as_ref()
                 .ok()
@@ -875,15 +915,36 @@ pub async fn run_test_suite(
             let (status, sec, err) = if let Some(uid) = uid {
                 match http.put(&uid, "confirm").await {
                     Ok(s) => ("done", s, None),
-                    Err(e) => ("failed", serde_json::Value::Null, Some(e)),
+                    Err(e) => {
+                        // Free the pending slot — DGI caps unconfirmed
+                        // invoices, so a failed confirm must not linger.
+                        let _ = http.put(&uid, "cancel").await;
+                        (
+                            "failed",
+                            serde_json::json!({"uid": uid, "confirm_error": &e}),
+                            Some(e),
+                        )
+                    }
                 }
             } else {
-                (
-                    "failed",
-                    serde_json::Value::Null,
-                    Some(first.err().unwrap_or_else(|| "no uid".into())),
-                )
+                match first {
+                    // JSON answer without uid — keep the DGI error body.
+                    Ok(v) => (
+                        "failed",
+                        v.clone(),
+                        Some(
+                            v.get("errorDesc")
+                                .and_then(|d| d.as_str())
+                                .map(String::from)
+                                .unwrap_or_else(|| "no uid".into()),
+                        ),
+                    ),
+                    Err(e) => ("failed", serde_json::Value::Null, Some(e)),
+                }
             };
+            if let Some(code) = sec.get("codeMECeFDGI").and_then(|v| v.as_str()) {
+                codes.insert(n, code.to_string());
+            }
             sqlx::query(
                 "INSERT INTO fiscal_test_runs (id, test_number, invoice_type, request_payload,
                     response_payload, status, error_desc, code_mecef_dgi, qr_code)
