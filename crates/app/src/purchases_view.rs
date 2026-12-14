@@ -117,8 +117,57 @@ impl PurchasesView {
         .detach();
     }
 
+    /// Fetch the printable HTML, write it to a temp file and open it — the
+    /// browser pops the print dialog automatically.
+    fn print_doc(&mut self, cx: &mut Context<Self>) {
+        let Some((id, doc)) = &self.detail else {
+            return;
+        };
+        let path = format!("/print/purchase-orders/{id}");
+        let number = doc["number"].as_str().unwrap_or("document").to_string();
+        let api = self.client.clone();
+        self.status = "Préparation du document…".into();
+        cx.notify();
+        cx.spawn(
+            async move |this: WeakEntity<PurchasesView>, cx: &mut AsyncApp| {
+                let r = api.get_raw(&path).await;
+                this.update(cx, |this, cx| {
+                    match r {
+                        Ok(html) => {
+                            let file =
+                                std::env::temp_dir().join(format!("stockflow-{number}.html"));
+                            match std::fs::write(&file, html)
+                                .map_err(|e| e.to_string())
+                                .and_then(|_| {
+                                    std::process::Command::new("cmd")
+                                        .args(["/c", "start", "", &file.to_string_lossy()])
+                                        .spawn()
+                                        .map_err(|e| e.to_string())
+                                }) {
+                                Ok(_) => {
+                                    this.status =
+                                        "✓ Document ouvert — la boîte d'impression s'affiche."
+                                            .into()
+                                }
+                                Err(e) => this.status = format!("⚠ Impression impossible : {e}"),
+                            }
+                        }
+                        Err(e) => this.status = friendly_error(&e),
+                    }
+                    cx.notify();
+                })
+                .ok();
+            },
+        )
+        .detach();
+    }
+
     fn act(&mut self, action: &'static str, cx: &mut Context<Self>) {
         let Some((id, _)) = &self.detail else { return };
+        if action == "print" {
+            self.print_doc(cx);
+            return;
+        }
         if action == "cancel" && !self.confirm_cancel {
             self.confirm_cancel = true;
             self.status =
@@ -323,16 +372,17 @@ impl Render for PurchasesView {
             detail_pane = detail_pane.child(body);
 
             // actions pinned at the bottom — always visible
-            if st == "open" {
-                detail_pane = detail_pane.child(
-                    div()
-                        .flex_shrink_0()
-                        .border_t_1()
-                        .border_color(rgb(c::border()))
-                        .pt_3()
-                        .flex()
-                        .gap_2()
-                        .flex_wrap()
+            {
+                let mut actions = div()
+                    .flex_shrink_0()
+                    .border_t_1()
+                    .border_color(rgb(c::border()))
+                    .pt_3()
+                    .flex()
+                    .gap_2()
+                    .flex_wrap();
+                if st == "open" {
+                    actions = actions
                         .child(
                             button(
                                 "po-receive",
@@ -352,7 +402,13 @@ impl Render for PurchasesView {
                                 Kind::Danger,
                             )
                             .on_click(cx.listener(|this, _e, _w, cx| this.act("cancel", cx))),
-                        ),
+                        );
+                }
+                detail_pane = detail_pane.child(
+                    actions.child(
+                        button("po-print", "Imprimer", Kind::Secondary)
+                            .on_click(cx.listener(|this, _e, _w, cx| this.act("print", cx))),
+                    ),
                 );
             }
         } else {

@@ -57,6 +57,7 @@ enum Action {
     ToInvoice,
     ToDelivery,
     Delivered,
+    Print,
 }
 
 impl Action {
@@ -70,6 +71,7 @@ impl Action {
             Action::ToInvoice => "→ Facture",
             Action::ToDelivery => "→ Bon de livraison",
             Action::Delivered => "Marquer comme livré",
+            Action::Print => "Imprimer",
         }
     }
     fn path(&self, id: &str) -> String {
@@ -82,6 +84,7 @@ impl Action {
             Action::ToInvoice => format!("/orders/{id}/to-invoice"),
             Action::ToDelivery => format!("/orders/{id}/to-delivery"),
             Action::Delivered => format!("/delivery-notes/{id}/delivered"),
+            Action::Print => String::new(), // GET /print/... — handled in print_doc
         }
     }
 }
@@ -272,8 +275,57 @@ impl DocBrowser {
         .detach();
     }
 
+    /// Fetch the printable HTML, write it to a temp file and open it in the
+    /// browser — window.print() pops the print dialog automatically.
+    fn print_doc(&mut self, cx: &mut Context<Self>) {
+        let Some((id, doc)) = &self.detail else {
+            return;
+        };
+        let path = format!("/print{}/{id}", self.tab.path());
+        let number = doc["number"].as_str().unwrap_or("document").to_string();
+        let api = self.client.clone();
+        self.status = "Préparation du document…".into();
+        cx.notify();
+        cx.spawn(
+            async move |this: WeakEntity<DocBrowser>, cx: &mut AsyncApp| {
+                let r = api.get_raw(&path).await;
+                this.update(cx, |this, cx| {
+                    match r {
+                        Ok(html) => {
+                            let file =
+                                std::env::temp_dir().join(format!("stockflow-{number}.html"));
+                            match std::fs::write(&file, html)
+                                .map_err(|e| e.to_string())
+                                .and_then(|_| {
+                                    std::process::Command::new("cmd")
+                                        .args(["/c", "start", "", &file.to_string_lossy()])
+                                        .spawn()
+                                        .map_err(|e| e.to_string())
+                                }) {
+                                Ok(_) => {
+                                    this.status =
+                                        "✓ Document ouvert — la boîte d'impression s'affiche."
+                                            .into()
+                                }
+                                Err(e) => this.status = format!("⚠ Impression impossible : {e}"),
+                            }
+                        }
+                        Err(e) => this.status = friendly_error(&e),
+                    }
+                    cx.notify();
+                })
+                .ok();
+            },
+        )
+        .detach();
+    }
+
     fn act(&mut self, action: Action, cx: &mut Context<Self>) {
         let Some((id, _)) = &self.detail else { return };
+        if matches!(action, Action::Print) {
+            self.print_doc(cx);
+            return;
+        }
         if matches!(action, Action::Pay) {
             self.pay_open = !self.pay_open;
             self.confirm_void = false;
@@ -321,7 +373,14 @@ impl DocBrowser {
                             } else {
                                 format!("✓ Créé : {num}")
                             };
-                            this.detail = None;
+                            // Keep the pane open and refresh it for in-place
+                            // actions (certify, encaisser); conversions replace
+                            // the document, so the pane closes there.
+                            if matches!(action, Action::Normalize | Action::Pay) {
+                                this.open(id.clone(), cx);
+                            } else {
+                                this.detail = None;
+                            }
                             this.load(cx);
                         }
                         Err(e) => this.status = friendly_error(&e),
@@ -340,23 +399,26 @@ impl DocBrowser {
             .as_ref()
             .and_then(|(_, d)| d["status"].as_str())
             .unwrap_or_default();
-        if st == "voided" {
-            return Vec::new();
-        }
-        match self.tab {
-            Tab::Invoices if st == "normalized" => {
-                vec![Action::Pay, Action::CreditNote, Action::Void]
+        let mut out = if st == "voided" {
+            Vec::new()
+        } else {
+            match self.tab {
+                Tab::Invoices if st == "normalized" => {
+                    vec![Action::Pay, Action::CreditNote, Action::Void]
+                }
+                Tab::Invoices => vec![
+                    Action::Normalize,
+                    Action::Pay,
+                    Action::CreditNote,
+                    Action::Void,
+                ],
+                Tab::Quotes => vec![Action::ToOrder],
+                Tab::Orders => vec![Action::ToDelivery, Action::ToInvoice],
+                Tab::Deliveries => vec![Action::Delivered, Action::Void],
             }
-            Tab::Invoices => vec![
-                Action::Normalize,
-                Action::Pay,
-                Action::CreditNote,
-                Action::Void,
-            ],
-            Tab::Quotes => vec![Action::ToOrder],
-            Tab::Orders => vec![Action::ToDelivery, Action::ToInvoice],
-            Tab::Deliveries => vec![Action::Delivered, Action::Void],
-        }
+        };
+        out.push(Action::Print);
+        out
     }
 }
 
@@ -574,16 +636,19 @@ impl Render for DocBrowser {
                     } else {
                         a.label()
                     };
-                    actions = actions.child(
-                        button(
-                            SharedString::from(a.label()),
-                            label,
-                            if is_void { Kind::Danger } else { Kind::Primary },
-                        )
-                        .on_click(cx.listener(move |this, _e, _w, cx| {
-                            this.act(a, cx);
-                        })),
-                    );
+                    let kind = if is_void {
+                        Kind::Danger
+                    } else if matches!(a, Action::Print) {
+                        Kind::Secondary
+                    } else {
+                        Kind::Primary
+                    };
+                    actions =
+                        actions.child(button(SharedString::from(a.label()), label, kind).on_click(
+                            cx.listener(move |this, _e, _w, cx| {
+                                this.act(a, cx);
+                            }),
+                        ));
                 }
                 detail_pane = detail_pane.child(actions);
             }

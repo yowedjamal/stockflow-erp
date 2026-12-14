@@ -118,7 +118,7 @@ pub async fn put_settings(
     auth.require(Module::Fiscal, Permission::Admin)?;
     sqlx::query(
         "INSERT INTO fiscal_settings (id, enabled, auto_normalize, endpoint_url, ifu, api_token)
-         VALUES (1, ?1, ?2, ?3, ?4, ?5)
+         VALUES (1, COALESCE(?1,0), COALESCE(?2,0), ?3, COALESCE(?4,''), COALESCE(?5,''))
          ON CONFLICT (id) DO UPDATE SET
             enabled = COALESCE(?1, enabled),
             auto_normalize = COALESCE(?2, auto_normalize),

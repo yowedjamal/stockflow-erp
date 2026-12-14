@@ -360,25 +360,41 @@ fn step(n: &str, t: &str, hint: &str) -> gpui::Div {
 fn toggle(
     id: &'static str,
     label: impl Into<String>,
+    hint: &'static str,
     active: bool,
     cx: &mut Context<FiscalView>,
     on: impl Fn(&mut FiscalView, &mut Context<FiscalView>) + 'static,
 ) -> impl IntoElement {
     let label: String = label.into();
-    button(
-        id,
-        if active {
-            format!("✓ {label}")
-        } else {
-            label
-        },
-        if active {
-            Kind::Primary
-        } else {
-            Kind::Secondary
-        },
-    )
-    .on_click(cx.listener(move |this, _e, _w, cx| on(this, cx)))
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap_3()
+        .cursor_pointer()
+        .child(
+            div()
+                .w(px(20.))
+                .h(px(20.))
+                .rounded_md()
+                .border_1()
+                .border_color(rgb(if active { c::accent() } else { c::border() }))
+                .bg(rgb(if active { c::accent() } else { c::panel() }))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_sm()
+                .text_color(gpui::white())
+                .child(if active { "✓" } else { "" }),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .child(label)
+                .child(div().text_sm().text_color(rgb(c::muted())).child(hint)),
+        )
+        .on_click(cx.listener(move |this, _e, _w, cx| on(this, cx)))
 }
 
 impl Render for FiscalView {
@@ -418,11 +434,8 @@ impl Render for FiscalView {
                     .flex_wrap()
                     .child(toggle(
                         "tog-enabled",
-                        if self.enabled {
-                            "Certification DGI activée"
-                        } else {
-                            "Certification DGI désactivée"
-                        },
+                        "Activer la certification DGI",
+                        "À cocher quand votre clé est valide — débloque le bouton « Certifier » sur les factures.",
                         self.enabled,
                         cx,
                         |this, cx| {
@@ -432,11 +445,8 @@ impl Render for FiscalView {
                     ))
                     .child(toggle(
                         "tog-auto",
-                        if self.auto_normalize {
-                            "Certifier chaque facture automatiquement"
-                        } else {
-                            "Certification manuelle (bouton sur la facture)"
-                        },
+                        "Certifier chaque facture automatiquement",
+                        "Si décoché, vous cliquez « Certifier » vous-même sur chaque facture.",
                         self.auto_normalize,
                         cx,
                         |this, cx| {

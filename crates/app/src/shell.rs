@@ -20,8 +20,8 @@ use crate::invoice::{EditorDone, EditorKind, InvoiceEditor};
 use crate::purchases_view::PurchasesView;
 use crate::till_view::TillView;
 use crate::ui::{
-    button, c, cell_text, column_hidden, column_rank, friendly_error, header, status_line, title,
-    Kind,
+    button, c, cell_text, column_hidden, column_label, column_rank, friendly_error, header,
+    status_line, title, Kind,
 };
 use crate::users_view::UsersView;
 use best_domain::{Module, ModuleGrant, Session};
@@ -304,6 +304,59 @@ impl ShellView {
             return;
         };
         self.open_form_edit(fk, row, cx);
+    }
+
+    /// Build a printable HTML table of the current list and open it in the
+    /// browser — window.print() pops the print dialog.
+    fn print_grid(&mut self, cx: &mut Context<Self>) {
+        let title = "Journal des ventes";
+        let mut cols: Vec<&String> = self.headers.iter().filter(|h| !column_hidden(h)).collect();
+        cols.sort_by_key(|h| column_rank(h));
+        let mut body = String::new();
+        for r in &self.rows {
+            body.push_str("<tr>");
+            for k in &cols {
+                body.push_str(&format!(
+                    "<td>{}</td>",
+                    cell_text(k, r.get(*k).unwrap_or(&Value::Null))
+                        .replace('&', "&amp;")
+                        .replace('<', "&lt;")
+                ));
+            }
+            body.push_str("</tr>");
+        }
+        let head: String = cols
+            .iter()
+            .map(|k| format!("<th>{}</th>", column_label(k)))
+            .collect();
+        let today = chrono::Local::now().format("%d/%m/%Y %H:%M");
+        let html = format!(
+            r#"<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>{title}</title>
+<style>
+@page {{ size: A4 landscape; margin: 14mm }}
+body {{ font-family: "Segoe UI", Arial, sans-serif; font-size: 12px; color: #111 }}
+table {{ width: 100%; border-collapse: collapse }}
+th {{ background: #f1f5f9; text-align: left; padding: 6px 8px; border-bottom: 2px solid #cbd5e1 }}
+td {{ padding: 5px 8px; border-bottom: 1px solid #e5e7eb }}
+.foot {{ margin-top: 20px; font-size: 11px; color: #94a3b8 }}
+</style>
+<script>window.onload = function () {{ window.print(); }}</script>
+</head><body><h2>{title}</h2><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>
+<div class="foot">StockFlow — imprimé le {today}</div></body></html>"#
+        );
+        let file = std::env::temp_dir().join("stockflow-etat.html");
+        match std::fs::write(&file, &html)
+            .map_err(|e| e.to_string())
+            .and_then(|_| {
+                std::process::Command::new("cmd")
+                    .args(["/c", "start", "", &file.to_string_lossy()])
+                    .spawn()
+                    .map_err(|e| e.to_string())
+            }) {
+            Ok(_) => self.status = "✓ État ouvert — la boîte d'impression s'affiche.".into(),
+            Err(e) => self.status = format!("⚠ Impression impossible : {e}"),
+        }
+        cx.notify();
     }
 
     /// Confirm dialog → soft delete → reload the list.
@@ -904,6 +957,13 @@ impl Render for ShellView {
                 actions.push(
                     button("refresh", "Actualiser", Kind::Secondary)
                         .on_click(cx.listener(|this, _e, _w, cx| this.load(cx)))
+                        .into_any_element(),
+                );
+            }
+            if module_id == "reports" {
+                actions.push(
+                    button("print-report", "Imprimer", Kind::Secondary)
+                        .on_click(cx.listener(|this, _e, _w, cx| this.print_grid(cx)))
                         .into_any_element(),
                 );
             }

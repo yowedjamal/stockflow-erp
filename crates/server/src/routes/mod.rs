@@ -8,6 +8,7 @@ mod import;
 mod invoices;
 mod meta;
 mod orders;
+mod print;
 mod products;
 mod purchases;
 mod quotes;
@@ -108,6 +109,7 @@ pub fn router() -> Router<Arc<AppState>> {
             get(fiscal::test_suite_status).post(fiscal::run_test_suite),
         )
         .route("/fiscal/declaration", get(fiscal::declaration))
+        .route("/print/{kind}/{id}", get(print::doc))
         .route("/import/sources", get(import::sources))
         .route(
             "/import/batches",

@@ -72,8 +72,8 @@ pub async fn movements(
 #[derive(Deserialize)]
 pub struct MovementInput {
     product_id: Uuid,
-    kind: String,      // receipt | issue | adjustment | return | transfer
-    quantity: Decimal, // signed
+    kind: String,              // receipt | issue | adjustment | return | transfer
+    quantity: Decimal,         // signed
     reason_id: Option<String>, // issue_reasons use text ids
 }
 
