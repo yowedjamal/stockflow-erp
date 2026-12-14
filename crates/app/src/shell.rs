@@ -781,9 +781,14 @@ impl Render for ShellView {
         }
         if self.dashboard.is_none() && module_id == "home" {
             let name = self.session.user.display_name.clone();
-            let dash = cx.new(|cx| DashboardView::new(self.client.clone(), name, cx));
+            let grants = self.session.grants.clone();
+            let supervisor = self.session.user.is_supervisor;
+            let dash = cx.new(|cx| {
+                DashboardView::new(self.client.clone(), name, grants, supervisor, cx)
+            });
             let sub = cx.subscribe(&dash, |this, _e, s: &Shortcut, cx| match s.0 {
                 Go::NewInvoice => this.open_editor(EditorKind::Invoice, cx),
+                Go::NewPO => this.open_editor(EditorKind::PurchaseOrder, cx),
                 Go::NewClient => {
                     this.open_form(FormKind::Client, cx);
                 }

@@ -16,6 +16,7 @@ pub enum Go {
     NewInvoice,
     NewClient,
     NewProduct,
+    NewPO,
     Fiscal,
 }
 
@@ -23,6 +24,8 @@ pub struct Shortcut(pub Go);
 
 pub struct DashboardView {
     user: String,
+    grants: Vec<best_domain::ModuleGrant>,
+    supervisor: bool,
     data: Option<Value>,
     status: String,
 }
@@ -65,9 +68,17 @@ fn amount(v: f64) -> String {
 }
 
 impl DashboardView {
-    pub fn new(client: Client, user: String, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        client: Client,
+        user: String,
+        grants: Vec<best_domain::ModuleGrant>,
+        supervisor: bool,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let view = DashboardView {
             user,
+            grants,
+            supervisor,
             data: None,
             status: "Chargement…".into(),
         };
@@ -89,6 +100,16 @@ impl DashboardView {
         )
         .detach();
         view
+    }
+
+    /// Role-aware gate for the quick actions — a warehouse keeper never sees
+    /// "+ Nouvelle facture" (mirrors `AuthUser::require` on the server).
+    fn can(&self, module: best_domain::Module, perm: best_domain::Permission) -> bool {
+        self.supervisor
+            || self
+                .grants
+                .iter()
+                .any(|g| g.module == module && g.permissions.contains(&perm))
     }
 }
 
@@ -176,22 +197,40 @@ impl Render for DashboardView {
                                 "Nous sommes {today_txt}. Voici où en est votre activité."
                             ))),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .gap_2()
-                            .child(
+                    .child({
+                        use best_domain::{Module, Permission};
+                        let mut bar = div().flex().gap_2();
+                        if self.can(Module::Sales, Permission::Create) {
+                            bar = bar.child(
                                 button("q-invoice", "+ Nouvelle facture", Kind::Primary).on_click(
                                     cx.listener(|_t, _e, _w, cx| cx.emit(Shortcut(Go::NewInvoice))),
                                 ),
-                            )
-                            .child(button("q-client", "+ Client", Kind::Secondary).on_click(
+                            );
+                        }
+                        if self.can(Module::Purchasing, Permission::Create) {
+                            bar = bar.child(
+                                button(
+                                    "q-po",
+                                    "+ Commande fournisseur",
+                                    Kind::Secondary,
+                                )
+                                .on_click(
+                                    cx.listener(|_t, _e, _w, cx| cx.emit(Shortcut(Go::NewPO))),
+                                ),
+                            );
+                        }
+                        if self.can(Module::Tiers, Permission::Create) {
+                            bar = bar.child(button("q-client", "+ Client", Kind::Secondary).on_click(
                                 cx.listener(|_t, _e, _w, cx| cx.emit(Shortcut(Go::NewClient))),
-                            ))
-                            .child(button("q-product", "+ Produit", Kind::Secondary).on_click(
+                            ));
+                        }
+                        if self.can(Module::Catalog, Permission::Create) {
+                            bar = bar.child(button("q-product", "+ Produit", Kind::Secondary).on_click(
                                 cx.listener(|_t, _e, _w, cx| cx.emit(Shortcut(Go::NewProduct))),
-                            )),
-                    ),
+                            ));
+                        }
+                        bar
+                    }),
             );
 
         let clients = d["counts"]["clients"].as_i64().unwrap_or(0);
@@ -543,6 +582,56 @@ impl Render for DashboardView {
                 );
             }
             page = page.child(recent);
+        }
+
+        // Stock section on its own — without Sales read rights the KPI above
+        // never renders, leaving roles like magasinier a blank home page.
+        if let Some(st) = d.get("stock").filter(|v| v.is_object()) {
+            let n = st["low_count"].as_i64().unwrap_or(0);
+            let low = st["low"].as_array().cloned().unwrap_or_default();
+            // The KPI already sits inside the sales KPI row when both exist.
+            if d.get("sales").is_none() {
+                page = page.child(div().flex().flex_wrap().gap_4().child(kpi(
+                    "Stock à surveiller",
+                    n.to_string(),
+                    if n == 0 {
+                        "Tout est en ordre".to_string()
+                    } else {
+                        "produit(s) à réapprovisionner".to_string()
+                    },
+                    if n == 0 { c::ok() } else { c::danger() },
+                    c::danger(),
+                )));
+            }
+            if !low.is_empty() {
+                let mut low_card = card()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(div().text_xl().child("Produits à réapprovisionner"));
+                for p in &low {
+                    low_card = low_card.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .py_1()
+                            .border_b_1()
+                            .border_color(rgb(c::border()))
+                            .child(div().child(p["name"].as_str().unwrap_or("").to_string()))
+                            .child(
+                                div()
+                                    .text_color(rgb(c::danger()))
+                                    .child(format!(
+                                        "{} en stock (seuil {})",
+                                        p["physical"].as_str().unwrap_or("0"),
+                                        p["reorder_level"].as_str().unwrap_or("0")
+                                    )),
+                            ),
+                    );
+                }
+                page = page.child(low_card);
+            }
         }
 
         page.child(status_line(&self.status)).into_any_element()
