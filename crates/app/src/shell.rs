@@ -8,6 +8,7 @@ use gpui_component::WindowExt;
 use serde_json::{Map, Value};
 
 use crate::api::{self, Client, ModuleInfo};
+use crate::audit_view::AuditView;
 use crate::dashboard_view::{DashboardView, Go, Shortcut};
 use crate::doc_browser::DocBrowser;
 use crate::finance_view::FinanceView;
@@ -72,7 +73,8 @@ pub struct ShellView {
     purchases: Option<Entity<PurchasesView>>,
     finance: Option<Entity<FinanceView>>,
     users: Option<Entity<UsersView>>,
-    admin_tab: usize, // 0 = utilisateurs, 1 = import
+    audit: Option<Entity<AuditView>>,
+    admin_tab: usize, // 0 = utilisateurs, 1 = import, 2 = journal d'audit
     form: Option<Entity<CreateForm>>,
     search: Entity<TextInput>,
     table: Option<Entity<TableState<JsonTable>>>,
@@ -105,6 +107,7 @@ impl ShellView {
             purchases: None,
             finance: None,
             users: None,
+            audit: None,
             admin_tab: 0,
             form: None,
             search,
@@ -761,6 +764,9 @@ impl Render for ShellView {
         if self.users.is_none() && module_id == "admin" {
             self.users = Some(cx.new(|cx| UsersView::new(self.client.clone(), cx)));
         }
+        if self.audit.is_none() && module_id == "admin" {
+            self.audit = Some(cx.new(|cx| AuditView::new(self.client.clone(), cx)));
+        }
         if self.till.is_none() && module_id == "pos" {
             self.till = Some(cx.new(|cx| TillView::new(self.client.clone(), cx)));
         }
@@ -863,10 +869,35 @@ impl Render for ShellView {
                                     cx.notify();
                                 },
                             )),
+                        )
+                        .child(
+                            button(
+                                "atab-audit",
+                                "Journal d'audit",
+                                if self.admin_tab == 2 {
+                                    Kind::Primary
+                                } else {
+                                    Kind::Secondary
+                                },
+                            )
+                            .on_click(cx.listener(
+                                |this, _e, _w, cx| {
+                                    this.admin_tab = 2;
+                                    if let Some(a) = &this.audit {
+                                        a.update(cx, |a, cx| a.load(cx));
+                                    }
+                                    cx.notify();
+                                },
+                            )),
                         ),
                 )
                 .child(scroll("admin-scroll").child(if self.admin_tab == 1 {
                     self.import
+                        .clone()
+                        .map(|e| e.into_any_element())
+                        .unwrap_or_else(|| div().into_any_element())
+                } else if self.admin_tab == 2 {
+                    self.audit
                         .clone()
                         .map(|e| e.into_any_element())
                         .unwrap_or_else(|| div().into_any_element())

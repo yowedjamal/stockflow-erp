@@ -177,10 +177,44 @@ pub async fn login(
     .bind(&req.login)
     .fetch_optional(&state.pool)
     .await
-    .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?
-    .ok_or(ApiError(StatusCode::UNAUTHORIZED, "invalid credentials"))?;
+    .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
+
+    let Some(row) = row else {
+        crate::audit::record(
+            &state.pool,
+            None,
+            best_domain::AuditAction::LoginFailed,
+            "user",
+            None,
+            serde_json::json!({"login": req.login, "reason": "unknown login"}),
+        )
+        .await;
+        return Err(ApiError(StatusCode::UNAUTHORIZED, "invalid credentials"));
+    };
+
+    if row.get::<i64, _>("is_active") == 0 {
+        crate::audit::record(
+            &state.pool,
+            None,
+            best_domain::AuditAction::LoginFailed,
+            "user",
+            None,
+            serde_json::json!({"login": req.login, "reason": "compte désactivé"}),
+        )
+        .await;
+        return Err(ApiError(StatusCode::UNAUTHORIZED, "invalid credentials"));
+    }
 
     if !verify_password(&req.password, row.get::<&str, _>("password_hash")) {
+        crate::audit::record(
+            &state.pool,
+            None,
+            best_domain::AuditAction::LoginFailed,
+            "user",
+            None,
+            serde_json::json!({"login": req.login, "reason": "bad password"}),
+        )
+        .await;
         return Err(ApiError(StatusCode::UNAUTHORIZED, "invalid credentials"));
     }
 
@@ -195,6 +229,16 @@ pub async fn login(
         .execute(&state.pool)
         .await
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
+
+    crate::audit::record(
+        &state.pool,
+        Uuid::parse_str(row.get::<&str, _>("id")).ok(),
+        best_domain::AuditAction::Login,
+        "user",
+        Uuid::parse_str(row.get::<&str, _>("id")).ok(),
+        serde_json::json!({}),
+    )
+    .await;
 
     let user = User {
         id: Uuid::parse_str(row.get::<&str, _>("id")).unwrap_or_default(),
@@ -251,8 +295,17 @@ pub async fn me(auth: AuthUser) -> Json<MeResponse> {
     })
 }
 
-pub async fn logout(auth: AuthUser) -> StatusCode {
-    let _ = auth; // sessions expire naturally; explicit revocation is a follow-up
+pub async fn logout(auth: AuthUser, State(state): State<Arc<AppState>>) -> StatusCode {
+    crate::audit::record(
+        &state.pool,
+        Some(auth.user.id),
+        best_domain::AuditAction::Logout,
+        "user",
+        Some(auth.user.id),
+        serde_json::json!({}),
+    )
+    .await;
+    // sessions expire naturally; explicit revocation is a follow-up
     StatusCode::NO_CONTENT
 }
 

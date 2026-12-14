@@ -512,6 +512,10 @@ pub fn column_label(key: &str) -> String {
         "city" => "Ville",
         "paid" => "Payé",
         "remaining" => "Reste à payer",
+        "at" => "Date / heure",
+        "entity_type" => "Élément",
+        "action" => "Action",
+        "detail" => "Détail",
         _ => "",
     };
     if !known.is_empty() {

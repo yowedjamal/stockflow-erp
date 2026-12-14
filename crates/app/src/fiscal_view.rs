@@ -320,8 +320,11 @@ impl FiscalView {
                     return;
                 }
                 // Suite runs in background server-side; refresh progressively.
+                // gpui's executor is not tokio — use its own timer.
                 for _ in 0..10 {
-                    tokio::time::sleep(std::time::Duration::from_secs(6)).await;
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_secs(6))
+                        .await;
                     let done = this
                         .update(cx, |this, cx| {
                             this.refresh_all(cx);

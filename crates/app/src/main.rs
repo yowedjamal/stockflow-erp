@@ -7,6 +7,7 @@ use gpui::{
 use gpui_component::Root;
 
 mod api;
+mod audit_view;
 mod brand;
 mod combo;
 mod dashboard_view;

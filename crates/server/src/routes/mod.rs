@@ -1,3 +1,4 @@
+mod audit_log;
 mod clients;
 mod company;
 mod dashboard;
@@ -130,6 +131,7 @@ pub fn router() -> Router<Arc<AppState>> {
             "/stock/movements",
             get(stock::movements).post(stock::post_movement),
         )
+        .route("/audit", get(audit_log::journal))
         .route("/users", get(users::list).post(users::create))
         .route("/users/{id}", axum::routing::put(users::update))
         .route("/users/{id}/reset-password", post(users::reset_password))

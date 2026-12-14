@@ -117,7 +117,9 @@ impl ImportView {
                      // Poll until finished (short imports finish in <1s; larger
                      // ones keep polling — the "Rafraîchir" button also works).
                      for _ in 0..120 {
-                         tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                         cx.background_executor()
+                             .timer(std::time::Duration::from_secs(2))
+                             .await;
                          let Ok(d) = api.get(&format!("/import/batches/{id}")).await else { continue };
                          let status = d["batch"]["status"].as_str().unwrap_or_default().to_string();
                          let items: Vec<(String, String, String, String)> = d["items"]
