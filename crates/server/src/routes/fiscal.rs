@@ -253,7 +253,10 @@ async fn build_payload(
         "SELECT i.number, i.is_credit_note, i.aib_applies,
                 CAST(i.total_ttc AS TEXT) AS total_ttc,
                 c.name AS client_name, c.ifu AS client_ifu, c.phone AS client_phone,
-                (SELECT number FROM invoices o WHERE o.id = i.credit_note_of) AS credit_ref
+                (SELECT fc.certificate_ref FROM fiscal_certifications fc
+                  WHERE fc.invoice_id = i.credit_note_of AND fc.status = 'done'
+                    AND fc.certificate_ref IS NOT NULL
+                  ORDER BY fc.responded_at DESC LIMIT 1) AS credit_ref
          FROM invoices i JOIN clients c ON c.id = i.client_id WHERE i.id = ?1",
     )
     .bind(invoice_id.to_string())
@@ -309,9 +312,15 @@ async fn build_payload(
         payload["aib"] = serde_json::json!("A"); // 1% — aibA group
     }
     if is_credit {
-        if let Some(r) = inv.get::<Option<&str>, _>("credit_ref") {
-            payload["reference"] = serde_json::json!(r);
-        }
+        // FA/EA: the DGI requires the original invoice's 24-char MECeF code
+        // — which only exists once that invoice is certified.
+        let Some(r) = inv.get::<Option<&str>, _>("credit_ref") else {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "La facture d'origine n'est pas encore certifiée — certifiez-la d'abord.",
+            ));
+        };
+        payload["reference"] = serde_json::json!(r);
     }
     Ok(payload)
 }
@@ -459,12 +468,24 @@ pub async fn certify(
             .map_err(|_| bad())?;
     }
     let Some(uid) = uid else {
-        let err = resp.err().unwrap_or_else(|| "no uid in response".into());
+        // Keep the DGI's own answer (errorCode/errorDesc) — "no uid" alone
+        // hides the real reason, e.g. a wrong reference format.
+        let (body, err) = match resp {
+            Ok(v) => {
+                let desc = v
+                    .get("errorDesc")
+                    .and_then(|d| d.as_str())
+                    .map(String::from)
+                    .unwrap_or_else(|| "réponse sans uid".into());
+                (v, desc)
+            }
+            Err(e) => (serde_json::json!({"error": e}), e),
+        };
         sqlx::query(
             "UPDATE fiscal_certifications SET status='failed', responded_at=datetime('now'),
              response_payload=?1 WHERE id=?2",
         )
-        .bind(serde_json::json!({"error": err}).to_string())
+        .bind(body.to_string())
         .bind(cert_id.to_string())
         .execute(pool)
         .await
