@@ -45,12 +45,15 @@ pub async fn get(
     Path(id): Path<Uuid>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     auth.require(Module::Sales, Permission::Read)?;
-    let o = sqlx::query("SELECT * FROM orders WHERE id = ?1")
-        .bind(id.to_string())
-        .fetch_optional(&state.pool)
-        .await
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?
-        .ok_or(ApiError(StatusCode::NOT_FOUND, "order not found"))?;
+    let o = sqlx::query(
+        "SELECT o.*, c.name AS client_name FROM orders o
+         LEFT JOIN clients c ON c.id = o.client_id WHERE o.id = ?1",
+    )
+    .bind(id.to_string())
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?
+    .ok_or(ApiError(StatusCode::NOT_FOUND, "order not found"))?;
     let lines = sqlx::query(
         "SELECT id, product_id, label, CAST(quantity AS TEXT) AS quantity,
                 CAST(unit_price AS TEXT) AS unit_price, CAST(discount AS TEXT) AS discount,

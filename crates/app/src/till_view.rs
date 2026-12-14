@@ -100,7 +100,8 @@ impl TillView {
         }
         let body = json!({
             "till_id": till.id,
-            "opening_float": self.amount_input.read(cx).text.parse::<f64>().unwrap_or_default(),
+            // Decimal is serde-with-str — send the string, not a JSON number.
+            "opening_float": self.amount_input.read(cx).text.trim(),
         });
         self.status = "Ouverture en cours…".into();
         cx.notify();
@@ -138,7 +139,7 @@ impl TillView {
         }
         let api = self.client.clone();
         let body = json!({
-            "counted": self.amount_input.read(cx).text.parse::<f64>().unwrap_or_default(),
+            "counted": self.amount_input.read(cx).text.trim(),
         });
         let id = id.clone();
         self.status = "Fermeture en cours…".into();

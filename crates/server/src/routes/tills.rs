@@ -52,7 +52,7 @@ pub async fn current(
 
 #[derive(Deserialize)]
 pub struct OpenInput {
-    till_id: Uuid,
+    till_id: String,        // tills use text ids ("till-1"), not UUIDs
     opening_float: Decimal, // fond de caisse — REQ_FondCaisse
 }
 

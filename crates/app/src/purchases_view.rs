@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 
 use crate::api::Client;
 use crate::ui::{
-    button, c, cell_text, column_hidden, column_label, column_rank, friendly_error, status_line,
+    button, c, cell_text, detail_fields, friendly_error, lines_table, status_badge, status_line,
     Kind,
 };
 
@@ -259,58 +259,77 @@ impl Render for PurchasesView {
             );
         }
 
-        let mut detail_pane = div()
-            .id("po-detail-scroll")
-            .flex_1()
-            .min_h(px(0.))
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap_3();
+        // detail pane — header + fields + lines scroll; actions pinned at bottom
+        let mut detail_pane = div().flex_1().flex().flex_col().overflow_hidden().gap_3();
         if let Some((_, doc)) = &self.detail {
-            let mut fields = div().flex().flex_col().gap_1();
-            let mut entries: Vec<(String, Value)> = doc
-                .as_object()
-                .cloned()
+            let obj = doc.as_object().cloned().unwrap_or_default();
+            let number = obj
+                .get("number")
+                .and_then(|v| v.as_str())
+                .unwrap_or("?")
+                .to_string();
+            let st = obj
+                .get("status")
+                .and_then(|v| v.as_str())
                 .unwrap_or_default()
-                .into_iter()
-                .collect();
-            entries.sort_by_key(|(k, _)| column_rank(k));
-            for (k, v) in entries {
-                if column_hidden(&k) {
-                    continue;
-                }
-                fields = fields.child(
+                .to_string();
+            let supplier = obj
+                .get("supplier_name")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+
+            let mut body = div()
+                .id("po-detail-scroll")
+                .flex_1()
+                .min_h(px(0.))
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .gap_4();
+            body = body.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .flex_wrap()
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(number),
+                    )
+                    .child(status_badge(&st))
+                    .child(div().flex_1())
+                    .child(div().text_color(rgb(c::muted())).child(supplier)),
+            );
+            body = body.child(detail_fields(&obj));
+            if !self.detail_lines.is_empty() {
+                body = body.child(
                     div()
                         .flex()
+                        .flex_col()
                         .gap_2()
                         .child(
                             div()
-                                .w(px(150.))
+                                .text_sm()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .text_color(rgb(c::muted()))
-                                .child(column_label(&k)),
+                                .child("Lignes"),
                         )
-                        .child(div().child(cell_text(&k, &v))),
+                        .child(lines_table(&self.detail_lines, "unit_cost")),
                 );
             }
-            detail_pane = detail_pane.child(fields);
-            for l in &self.detail_lines {
-                let line = format!(
-                    "{} × {}  ·  {} FCFA",
-                    l.get("quantity")
-                        .map(|v| cell_text("quantity", v))
-                        .unwrap_or_default(),
-                    l.get("label").and_then(|v| v.as_str()).unwrap_or(""),
-                    l.get("unit_cost")
-                        .map(|v| cell_text("unit_cost_price", v))
-                        .unwrap_or_default(),
-                );
-                detail_pane = detail_pane.child(div().text_color(rgb(c::muted())).child(line));
-            }
-            let st = doc["status"].as_str().unwrap_or_default();
+            detail_pane = detail_pane.child(body);
+
+            // actions pinned at the bottom — always visible
             if st == "open" {
                 detail_pane = detail_pane.child(
                     div()
+                        .flex_shrink_0()
+                        .border_t_1()
+                        .border_color(rgb(c::border()))
+                        .pt_3()
                         .flex()
                         .gap_2()
                         .flex_wrap()

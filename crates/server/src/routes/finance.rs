@@ -104,7 +104,7 @@ pub struct ExpenseInput {
     date: String,
     label: String,
     amount: Decimal,
-    charge_type_id: Option<Uuid>,
+    charge_type_id: Option<String>, // charge_types use text ids ("ct-loyer")
 }
 
 /// Record an expense — also writes the treasury outflow so the cash journal

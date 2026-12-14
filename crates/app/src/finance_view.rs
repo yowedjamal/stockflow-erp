@@ -192,7 +192,8 @@ impl FinanceView {
                         "/expenses",
                         serde_json::json!({
                             "date": date, "label": label,
-                            "amount": amount, "charge_type_id": charge_type_id,
+                            // Decimal is serde-with-str — send a string, not a number.
+                            "amount": amount.to_string(), "charge_type_id": charge_type_id,
                         }),
                     )
                     .await;

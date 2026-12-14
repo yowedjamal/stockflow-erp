@@ -53,12 +53,15 @@ pub async fn get(
     Path(id): Path<Uuid>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     auth.require(Module::Sales, Permission::Read)?;
-    let inv = sqlx::query("SELECT * FROM invoices WHERE id = ?1")
-        .bind(id.to_string())
-        .fetch_optional(&state.pool)
-        .await
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?
-        .ok_or(ApiError(StatusCode::NOT_FOUND, "invoice not found"))?;
+    let inv = sqlx::query(
+        "SELECT i.*, c.name AS client_name FROM invoices i
+         LEFT JOIN clients c ON c.id = i.client_id WHERE i.id = ?1",
+    )
+    .bind(id.to_string())
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?
+    .ok_or(ApiError(StatusCode::NOT_FOUND, "invoice not found"))?;
 
     let lines = sqlx::query(
         "SELECT id, product_id, reference, label,
@@ -326,7 +329,7 @@ pub async fn void_invoice(
 
 #[derive(Deserialize)]
 pub struct PaymentInput {
-    mode_id: Uuid,
+    mode_id: String, // payment_modes use text ids ("pm-cash"), not UUIDs
     amount: Decimal,
     date: String,
     instrument_ref: Option<String>,

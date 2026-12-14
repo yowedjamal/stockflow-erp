@@ -1,10 +1,10 @@
 //! Shared look & feel + plain-French helpers. Every screen builds on these so
 //! the app stays consistent: big targets, high contrast, no technical jargon.
 
-use gpui::{div, rgb, Div, ElementId, IntoElement, ParentElement, SharedString, Styled};
+use gpui::{div, px, rgb, Div, ElementId, IntoElement, ParentElement, SharedString, Styled};
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// Theme palette. Colors are functions so the whole UI follows the light/dark
 /// switch; the choice is saved per Windows user.
@@ -244,6 +244,159 @@ fn group(n: i128) -> String {
 }
 
 /// "12500.0000" → "12 500". FCFA has no decimals.
+/// Status pill for a document header (Certifiée / Annulée / …).
+pub fn status_badge(st: &str) -> Div {
+    let tone = match st {
+        "voided" | "cancelled" => Kind::Danger,
+        "normalized" | "delivered" | "received" | "done" | "closed" => Kind::Primary,
+        _ => Kind::Secondary,
+    };
+    badge(&cell_text("status", &Value::String(st.to_string())), tone)
+}
+
+/// Internal fields never shown in a document detail pane.
+fn detail_hidden(key: &str) -> bool {
+    column_hidden(key)
+        || matches!(
+            key,
+            "number"
+                | "status"
+                | "created_by"
+                | "recorded_by"
+                | "opened_by"
+                | "voided_by"
+                | "is_credit_note"
+                | "aib_applies"
+                | "credit_note_of"
+                | "type_id"
+                | "sort"
+                | "converted_to"
+        )
+}
+
+/// Label : value rows for a document detail — hidden keys and empty
+/// values are skipped so the pane only shows real information.
+pub fn detail_fields(doc: &Map<String, Value>) -> Div {
+    let mut entries: Vec<(&String, &Value)> = doc
+        .iter()
+        .filter(|(k, v)| {
+            !detail_hidden(k)
+                && !matches!(v, Value::Null)
+                && v.as_str().map(|s| !s.is_empty()).unwrap_or(true)
+        })
+        .collect();
+    entries.sort_by_key(|(k, _)| column_rank(k));
+    let mut fields = div().flex().flex_col().gap_1();
+    for (k, v) in entries {
+        fields = fields.child(
+            div()
+                .flex()
+                .gap_2()
+                .child(
+                    div()
+                        .w(px(150.))
+                        .text_sm()
+                        .text_color(rgb(c::muted()))
+                        .child(column_label(k)),
+                )
+                .child(div().text_sm().child(cell_text(k, v))),
+        );
+    }
+    fields
+}
+
+fn line_dec(l: &Map<String, Value>, k: &str) -> Decimal {
+    l.get(k)
+        .and_then(|v| {
+            v.as_str()
+                .map(|s| s.to_string())
+                .or_else(|| v.as_f64().map(|f| f.to_string()))
+        })
+        .and_then(|s| s.parse().ok())
+        .unwrap_or_default()
+}
+
+/// Document lines rendered as a mini table.
+/// `price_key`: "unit_price" (ventes) ou "unit_cost" (achats).
+pub fn lines_table(lines: &[Map<String, Value>], price_key: &str) -> Div {
+    let mut table = div()
+        .flex()
+        .flex_col()
+        .rounded_md()
+        .border_1()
+        .border_color(rgb(c::border()))
+        .overflow_hidden();
+    table = table.child(
+        div()
+            .flex()
+            .gap_2()
+            .px_3()
+            .py_2()
+            .bg(rgb(c::secondary()))
+            .text_sm()
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_color(rgb(c::muted()))
+            .child(div().flex_1().child("Article"))
+            .child(div().w(px(60.)).text_right().child("Qté"))
+            .child(div().w(px(110.)).text_right().child("Prix unitaire"))
+            .child(div().w(px(70.)).text_right().child("Remise"))
+            .child(div().w(px(110.)).child("Taxe"))
+            .child(div().w(px(110.)).text_right().child("Total HT")),
+    );
+    for (i, l) in lines.iter().enumerate() {
+        let qty = line_dec(l, "quantity");
+        let price = line_dec(l, price_key);
+        let disc = line_dec(l, "discount");
+        let total = qty * price * (Decimal::ONE - disc);
+        let article = match l.get("reference").and_then(|v| v.as_str()) {
+            Some(r) if !r.is_empty() => format!(
+                "{} — {}",
+                r,
+                l.get("label").and_then(|v| v.as_str()).unwrap_or("")
+            ),
+            _ => l
+                .get("label")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+        };
+        let discount = if disc.is_zero() {
+            "—".into()
+        } else {
+            format!("{} %", disc * Decimal::from(100))
+        };
+        let tax = l
+            .get("tax_group")
+            .map(|v| cell_text("tax_group", v))
+            .unwrap_or_default();
+        let mut row = div().flex().gap_2().px_3().py_2().text_sm();
+        if i % 2 == 1 {
+            row = row.bg(rgb(c::row_b()));
+        }
+        table = table.child(
+            row.child(div().flex_1().overflow_hidden().child(article))
+                .child(div().w(px(60.)).text_right().child(money_dec(qty)))
+                .child(div().w(px(110.)).text_right().child(money_dec(price)))
+                .child(
+                    div()
+                        .w(px(70.))
+                        .text_right()
+                        .text_color(rgb(c::muted()))
+                        .child(discount),
+                )
+                .child(
+                    div()
+                        .w(px(110.))
+                        .text_color(rgb(c::muted()))
+                        .overflow_hidden()
+                        .child(tax),
+                )
+                .child(div().w(px(110.)).text_right().child(money_dec(total))),
+        );
+    }
+    table
+}
+
 pub fn money_dec(d: Decimal) -> String {
     group(d.round().to_i128().unwrap_or(0))
 }
@@ -339,6 +492,9 @@ pub fn column_label(key: &str) -> String {
         "total" => "Total",
         "quantity" => "Quantité",
         "stock" => "Stock",
+        "physical" => "En stock",
+        "reserved" => "Réservé",
+        "available" => "Disponible",
         "opened_at" => "Ouverture",
         "closed_at" => "Clôture",
         "opening_float" => "Fond de caisse",
@@ -370,7 +526,7 @@ pub fn column_hidden(key: &str) -> bool {
 }
 
 pub fn column_rank(key: &str) -> usize {
-    const ORDER: [&str; 16] = [
+    const ORDER: [&str; 19] = [
         "number",
         "reference",
         "date",
@@ -383,6 +539,9 @@ pub fn column_rank(key: &str) -> usize {
         "kind",
         "status",
         "mode_name",
+        "available",
+        "reserved",
+        "physical",
         "total_ttc",
         "net_a_payer",
         "sale_price",

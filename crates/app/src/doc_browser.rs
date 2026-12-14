@@ -11,8 +11,10 @@ use serde_json::{Map, Value};
 use crate::api::Client;
 use crate::combo::Combo;
 use crate::input::TextInput;
+use gpui::prelude::FluentBuilder;
+
 use crate::ui::{
-    button, c, cell_text, column_hidden, column_label, column_rank, field, friendly_error,
+    badge, button, c, cell_text, detail_fields, field, friendly_error, lines_table, status_badge,
     status_line, Kind,
 };
 
@@ -185,7 +187,8 @@ impl DocBrowser {
                     .post(
                         &format!("/invoices/{inv_id}/payments"),
                         serde_json::json!({
-                            "mode_id": mode_id, "amount": amount, "date": date,
+                            // Decimal is serde-with-str — send a string, not a number.
+                            "mode_id": mode_id, "amount": amount.to_string(), "date": date,
                         }),
                     )
                     .await;
@@ -444,84 +447,85 @@ impl Render for DocBrowser {
             );
         }
 
-        // detail pane
-        let mut detail_pane = div()
-            .id("doc-detail-scroll")
-            .flex_1()
-            .min_h(px(0.))
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap_3();
+        // detail pane — header + fields + lines scroll; actions pinned at bottom
+        let mut detail_pane = div().flex_1().flex().flex_col().overflow_hidden().gap_3();
         if let Some((_, doc)) = &self.detail {
-            let mut fields = div().flex().flex_col().gap_1();
-            let mut entries: Vec<(String, Value)> = doc
-                .as_object()
-                .cloned()
+            let obj = doc.as_object().cloned().unwrap_or_default();
+            let number = obj
+                .get("number")
+                .and_then(|v| v.as_str())
+                .unwrap_or("?")
+                .to_string();
+            let st = obj
+                .get("status")
+                .and_then(|v| v.as_str())
                 .unwrap_or_default()
-                .into_iter()
-                .collect();
-            entries.sort_by_key(|(k, _)| column_rank(k));
-            for (k, v) in entries {
-                if column_hidden(&k) {
-                    continue;
-                }
-                fields = fields.child(
+                .to_string();
+            let client = obj
+                .get("client_name")
+                .or_else(|| obj.get("supplier_name"))
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let is_credit_note = obj
+                .get("is_credit_note")
+                .and_then(|v| v.as_i64().or_else(|| v.as_bool().map(|b| b as i64)))
+                == Some(1);
+
+            let mut body = div()
+                .id("doc-detail-scroll")
+                .flex_1()
+                .min_h(px(0.))
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .gap_4();
+
+            // header: number + status badge + tiers name
+            body = body.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .flex_wrap()
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(number),
+                    )
+                    .child(status_badge(&st))
+                    .when(is_credit_note, |d| d.child(badge("Avoir", Kind::Secondary)))
+                    .child(div().flex_1())
+                    .child(div().text_color(rgb(c::muted())).child(client)),
+            );
+
+            body = body.child(detail_fields(&obj));
+
+            if !self.detail_lines.is_empty() {
+                body = body.child(
                     div()
                         .flex()
+                        .flex_col()
                         .gap_2()
                         .child(
                             div()
-                                .w(px(150.))
+                                .text_sm()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .text_color(rgb(c::muted()))
-                                .child(column_label(&k)),
+                                .child("Lignes"),
                         )
-                        .child(div().child(cell_text(&k, &v))),
+                        .child(lines_table(&self.detail_lines, "unit_price")),
                 );
             }
-            detail_pane = detail_pane.child(fields);
-            for l in &self.detail_lines {
-                let line = format!(
-                    "{} × {}  ·  {} FCFA HT  ·  taxe {}",
-                    l.get("quantity")
-                        .map(|v| cell_text("quantity", v))
-                        .unwrap_or_default(),
-                    l.get("label").and_then(|v| v.as_str()).unwrap_or(""),
-                    l.get("unit_price")
-                        .map(|v| cell_text("unit_price_money_price", v))
-                        .unwrap_or_default(),
-                    l.get("tax_group")
-                        .map(|v| cell_text("tax_group", v))
-                        .unwrap_or_default(),
-                );
-                detail_pane = detail_pane.child(div().text_color(rgb(c::muted())).child(line));
-            }
-            let mut actions = div().flex().gap_2().flex_wrap();
-            for a in self.actions_for() {
-                let is_void = matches!(a, Action::Void);
-                let label = if is_void && self.confirm_void {
-                    "Oui, annuler"
-                } else {
-                    a.label()
-                };
-                actions = actions.child(
-                    button(
-                        SharedString::from(a.label()),
-                        label,
-                        if is_void { Kind::Danger } else { Kind::Primary },
-                    )
-                    .on_click(cx.listener(move |this, _e, _w, cx| {
-                        this.act(a, cx);
-                    })),
-                );
-            }
-            detail_pane = detail_pane.child(actions);
+
             if self.pay_open {
-                detail_pane = detail_pane.child(
+                body = body.child(
                     div()
                         .flex()
                         .gap_3()
                         .items_end()
+                        .flex_wrap()
                         .p_3()
                         .rounded_md()
                         .bg(rgb(c::panel()))
@@ -544,11 +548,44 @@ impl Render for DocBrowser {
                 );
             }
             if self.confirm_void {
-                detail_pane = detail_pane.child(div().w(px(360.)).child(crate::ui::field(
+                body = body.child(div().w(px(360.)).child(crate::ui::field(
                     "Motif de l'annulation *",
                     None,
                     self.void_reason.clone(),
                 )));
+            }
+            detail_pane = detail_pane.child(body);
+
+            // actions pinned at the bottom — always visible
+            let actions_list = self.actions_for();
+            if !actions_list.is_empty() {
+                let mut actions = div()
+                    .flex_shrink_0()
+                    .border_t_1()
+                    .border_color(rgb(c::border()))
+                    .pt_3()
+                    .flex()
+                    .gap_2()
+                    .flex_wrap();
+                for a in actions_list {
+                    let is_void = matches!(a, Action::Void);
+                    let label = if is_void && self.confirm_void {
+                        "Oui, annuler"
+                    } else {
+                        a.label()
+                    };
+                    actions = actions.child(
+                        button(
+                            SharedString::from(a.label()),
+                            label,
+                            if is_void { Kind::Danger } else { Kind::Primary },
+                        )
+                        .on_click(cx.listener(move |this, _e, _w, cx| {
+                            this.act(a, cx);
+                        })),
+                    );
+                }
+                detail_pane = detail_pane.child(actions);
             }
         } else {
             detail_pane = detail_pane.child(

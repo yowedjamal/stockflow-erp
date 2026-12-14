@@ -16,8 +16,11 @@ use crate::state::AppState;
 #[derive(FromRow, serde::Serialize)]
 pub struct LevelRow {
     product_id: String,
+    reference: Option<String>,
+    name: Option<String>,
     physical: String,
     reserved: String,
+    available: String,
 }
 
 pub async fn levels(
@@ -26,8 +29,12 @@ pub async fn levels(
 ) -> Result<Json<Vec<LevelRow>>, ApiError> {
     auth.require(Module::Stock, Permission::Read)?;
     let rows = sqlx::query_as::<_, LevelRow>(
-        "SELECT product_id, CAST(physical AS TEXT) AS physical, CAST(reserved AS TEXT) AS reserved
-         FROM stock_levels ORDER BY product_id",
+        "SELECT l.product_id, p.reference, p.name,
+                CAST(l.physical AS TEXT) AS physical,
+                CAST(l.reserved AS TEXT) AS reserved,
+                CAST(l.physical - l.reserved AS TEXT) AS available
+         FROM stock_levels l LEFT JOIN products p ON p.id = l.product_id
+         ORDER BY p.name",
     )
     .fetch_all(&state.pool)
     .await
@@ -67,7 +74,7 @@ pub struct MovementInput {
     product_id: Uuid,
     kind: String,      // receipt | issue | adjustment | return | transfer
     quantity: Decimal, // signed
-    reason_id: Option<Uuid>,
+    reason_id: Option<String>, // issue_reasons use text ids
 }
 
 /// Manual stock movement — one ledger write + one balance update, atomic.
