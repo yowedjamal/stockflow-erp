@@ -90,13 +90,22 @@ pub async fn get(
         .fetch_all(pool)
         .await
         .map_err(db)?;
-        let (owed, owed_count): (f64, i64) = sqlx::query_as(
-            "SELECT CAST(COALESCE(SUM(rest), 0) AS REAL), COUNT(*) FROM (
-                SELECT i.net_a_payer - COALESCE((SELECT SUM(p.amount) FROM payments p
-                       WHERE p.invoice_id = i.id AND p.voided_at IS NULL), 0) AS rest
+        // Net position per invoice = net_a_payer - payments - linked credit
+        // notes. rest > 0: still to collect; rest < 0: the client over-paid a
+        // cancelled invoice → we owe them a refund (trop-perçu).
+        let (owed, owed_count, to_refund): (f64, i64, f64) = sqlx::query_as(
+            "SELECT CAST(COALESCE(SUM(CASE WHEN rest > 0.5 THEN rest END), 0) AS REAL),
+                    COALESCE(SUM(CASE WHEN rest > 0.5 THEN 1 END), 0),
+                    CAST(COALESCE(SUM(CASE WHEN rest < -0.5 THEN -rest END), 0) AS REAL)
+             FROM (
+                SELECT i.net_a_payer
+                    - COALESCE((SELECT SUM(p.amount) FROM payments p
+                           WHERE p.invoice_id = i.id AND p.voided_at IS NULL), 0)
+                    - COALESCE((SELECT SUM(ABS(a.net_a_payer)) FROM invoices a
+                           WHERE a.credit_note_of = i.id AND a.status != 'voided'), 0) AS rest
                 FROM invoices i
                 WHERE i.status != 'voided' AND i.is_credit_note = 0
-             ) WHERE rest > 0.5",
+             )",
         )
         .fetch_one(pool)
         .await
@@ -122,6 +131,7 @@ pub async fn get(
             "prev_month": sum_between(pool, &prev_start, &prev_end).await?,
             "owed": owed,
             "owed_count": owed_count,
+            "to_refund": to_refund,
             "overdue_installments": overdue,
             "drafts": drafts,
             "last_7_days": days,

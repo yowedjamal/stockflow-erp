@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 use crate::api::Client;
 use crate::input::TextInput;
-use crate::ui::{button, c, card, field, friendly_error, status_line, title, Kind};
+use crate::ui::{badge, button, c, card, field, friendly_error, status_line, title, Kind};
 
 pub struct FiscalView {
     client: Client,
@@ -19,6 +19,10 @@ pub struct FiscalView {
     token_input: Entity<TextInput>,
     enabled: bool,
     auto_normalize: bool,
+    environment: String, // "dev" | "prod"
+    has_dev_token: bool,
+    has_prod_token: bool,
+    declaration_sent: bool,
     embedded: bool,
     status: String,
     status_detail: String,
@@ -27,6 +31,9 @@ pub struct FiscalView {
     tests: Vec<(i64, String, String, String)>, // n°, type, status, code
     busy: bool,
 }
+
+const DEV_URL: &str = "https://developper.impots.bj/sygmef-emcf";
+const PROD_URL: &str = "https://api.impots.bj/sygmef-emcf";
 
 /// DGI errors arrive as raw HTTP/JSON — turn them into one useful sentence.
 fn dgi_error(e: &anyhow::Error) -> String {
@@ -105,6 +112,10 @@ impl FiscalView {
                 .new(|cx| TextInput::new("Collez ici la clé reçue de la DGI", cx).masked(true)),
             enabled: false,
             auto_normalize: false,
+            environment: "dev".into(),
+            has_dev_token: false,
+            has_prod_token: false,
+            declaration_sent: false,
             embedded: false,
             status: String::new(),
             status_detail: String::new(),
@@ -127,11 +138,21 @@ impl FiscalView {
                     if let Ok(s) = settings {
                         this.enabled = s["enabled"].as_bool().unwrap_or(false);
                         this.auto_normalize = s["auto_normalize"].as_bool().unwrap_or(false);
-                        this.ifu_input.update(cx, |i, _| {
-                            i.text = s["ifu"].as_str().unwrap_or_default().into()
+                        this.environment = s["environment"]
+                            .as_str()
+                            .unwrap_or("dev")
+                            .to_string();
+                        this.has_dev_token =
+                            s["has_dev_token"].as_bool().unwrap_or(false);
+                        this.has_prod_token =
+                            s["has_prod_token"].as_bool().unwrap_or(false);
+                        this.declaration_sent =
+                            s["declaration_sent"].as_bool().unwrap_or(false);
+                        this.ifu_input.update(cx, |i, cx| {
+                            i.set_text(s["ifu"].as_str().unwrap_or_default(), cx)
                         });
                         if let Some(ep) = s["endpoint_url"].as_str() {
-                            this.endpoint_input.update(cx, |i, _| i.text = ep.into());
+                            this.endpoint_input.update(cx, |i, cx| i.set_text(ep, cx));
                         }
                         if s["has_token"].as_bool().unwrap_or(false) {
                             this.status = format!(
@@ -179,6 +200,7 @@ impl FiscalView {
         let body = json!({
             "enabled": self.enabled,
             "auto_normalize": self.auto_normalize,
+            "environment": self.environment,
             "ifu": ifu,
             "endpoint_url": self.endpoint_input.read(cx).text,
             "api_token": if self.token_input.read(cx).text.is_empty() {
@@ -292,6 +314,48 @@ impl FiscalView {
         .detach();
     }
 
+    /// Switch between the DGI developer portal (test keys, the 20 mandatory
+    /// test invoices) and production (the definitive key, live account).
+    fn set_env(&mut self, env: &'static str, cx: &mut Context<Self>) {
+        if self.environment == env {
+            return;
+        }
+        self.environment = env.into();
+        let url = if env == "prod" { PROD_URL } else { DEV_URL };
+        self.endpoint_input.update(cx, |i, cx| i.set_text(url, cx));
+        self.status = format!(
+            "Environnement « {} » — enregistrez pour appliquer.",
+            if env == "prod" {
+                "PRODUCTION"
+            } else {
+                "TEST / développeur"
+            }
+        );
+        cx.notify();
+    }
+
+    /// The dossier was generated and sent to the DGI — persist that milestone.
+    fn mark_declaration(&mut self, sent: bool, cx: &mut Context<Self>) {
+        self.declaration_sent = sent;
+        let api = self.client.clone();
+        cx.notify();
+        cx.spawn(
+            async move |this: WeakEntity<FiscalView>, cx: &mut AsyncApp| {
+                let r = api
+                    .put("/fiscal/settings", json!({"declaration_sent": sent}))
+                    .await;
+                this.update(cx, |this, cx| {
+                    if let Err(e) = r {
+                        this.status = friendly_error(&e);
+                        cx.notify();
+                    }
+                })
+                .ok();
+            },
+        )
+        .detach();
+    }
+
     fn declaration(&mut self, cx: &mut Context<Self>) {
         let api = self.client.clone();
         self.status = "Génération du dossier…".into();
@@ -399,13 +463,55 @@ fn toggle(
 
 impl Render for FiscalView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // ---- card 1 : clé d'accès ----
+        let is_prod = self.environment == "prod";
+
+        // ---- card 1 : environnement + clé d'accès ----
         let card1 = card()
             .child(step(
                 "1",
-                "Votre clé d'accès DGI",
-                "Fournie par la DGI à votre enregistrement (environnement TEST d'abord).",
+                "Environnement et clé d'accès DGI",
+                "D'abord la clé TEST du portail développeur ; la clé PRODUCTION arrive après la déclaration.",
             ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .flex_wrap()
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(c::muted()))
+                            .child("Environnement :"),
+                    )
+                    .child(
+                        button(
+                            "env-dev",
+                            "TEST · portail développeur",
+                            if is_prod { Kind::Secondary } else { Kind::Primary },
+                        )
+                        .on_click(cx.listener(|this, _e, _w, cx| this.set_env("dev", cx)),
+                        ),
+                    )
+                    .child(
+                        button(
+                            "env-prod",
+                            "PRODUCTION · compte live",
+                            if is_prod { Kind::Primary } else { Kind::Secondary },
+                        )
+                        .on_click(cx.listener(|this, _e, _w, cx| this.set_env("prod", cx)),
+                        ),
+                    )
+                    .child(
+                        div().text_sm().text_color(rgb(c::muted())).child(
+                            if is_prod {
+                                "Les factures partent sur le serveur réel de la DGI."
+                            } else {
+                                "Serveur de test — rien n'a de valeur légale."
+                            },
+                        ),
+                    ),
+            )
             .child(
                 div()
                     .flex()
@@ -418,11 +524,19 @@ impl Render for FiscalView {
                     )))
                     .child(div().flex_1().min_w(px(320.)).child(field(
                         "Adresse du serveur DGI",
-                        Some("Gardez l'adresse proposée sauf indication contraire de la DGI"),
+                        Some(if is_prod {
+                            "Serveur de production. Ne changez que sur consigne de la DGI."
+                        } else {
+                            "Serveur de test (portail développeur). Pré-rempli automatiquement."
+                        }),
                         self.endpoint_input.clone(),
                     )))
                     .child(div().flex_1().min_w(px(320.)).child(field(
-                        "Clé d'accès (token)",
+                        if is_prod {
+                            "Clé PRODUCTION (définitive)"
+                        } else {
+                            "Clé TEST (portail développeur)"
+                        },
                         Some("Reçue de la DGI. Stockée de façon sécurisée, jamais réaffichée en entier."),
                         self.token_input.clone(),
                     ))),
@@ -566,7 +680,18 @@ impl Render for FiscalView {
                         button("refresh-fiscal", "Actualiser", Kind::Secondary).on_click(cx.listener(|this, _e, _w, cx| this.refresh_all(cx)),
                         ),
                     ),
-            );
+            )
+            .child(toggle(
+                "decl-sent",
+                "J'ai envoyé le dossier à la DGI",
+                "Cochez une fois le dossier transmis — l'app retient que vous attendez la clé définitive.",
+                self.declaration_sent,
+                cx,
+                |this, cx| {
+                    let next = !this.declaration_sent;
+                    this.mark_declaration(next, cx);
+                },
+            ));
 
         let mut root = div()
             .id("fiscal-scroll")
@@ -576,10 +701,51 @@ impl Render for FiscalView {
             .flex_col()
             .gap_4();
         if !self.embedded {
+            let live = is_prod && self.has_prod_token;
+            let chips = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(badge(
+                    if is_prod { "PRODUCTION" } else { "MODE TEST" },
+                    Kind::Primary,
+                ))
+                .child(badge(
+                    &format!(
+                        "Clé test : {}",
+                        if self.has_dev_token { "configurée" } else { "absente" }
+                    ),
+                    if self.has_dev_token { Kind::Primary } else { Kind::Secondary },
+                ))
+                .child(badge(
+                    &format!(
+                        "Clé production : {}",
+                        if self.has_prod_token { "configurée" } else { "absente" }
+                    ),
+                    if self.has_prod_token { Kind::Primary } else { Kind::Secondary },
+                ))
+                .child(badge(
+                    &format!("Tests DGI : {done}/20"),
+                    if done >= 20 { Kind::Primary } else { Kind::Secondary },
+                ))
+                .child(badge(
+                    if self.declaration_sent {
+                        "Déclaration envoyée à la DGI"
+                    } else {
+                        "Déclaration non envoyée"
+                    },
+                    if self.declaration_sent { Kind::Primary } else { Kind::Secondary },
+                ))
+                .child(badge(
+                    if live { "Compte live" } else { "Pas de compte live" },
+                    if live { Kind::Primary } else { Kind::Secondary },
+                ));
             root = root.child(title(
                 "Fiscalité — factures certifiées DGI",
                 Some("Obligatoire pour émettre des factures légales au Bénin. Suivez les 3 étapes dans l'ordre."),
-            ));
+            ))
+            .child(chips);
         }
         root.child(card1)
             .children(if self.embedded {

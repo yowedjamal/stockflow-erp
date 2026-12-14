@@ -315,10 +315,18 @@ impl Render for DashboardView {
                 .child(kpi(
                     "Reste à encaisser",
                     format!("{} F", amount(f("owed"))),
-                    if overdue > 0 {
-                        format!("{overdue} échéance(s) en retard")
-                    } else {
-                        format!("{} facture(s) non soldée(s)", i("owed_count"))
+                    {
+                        let refund = f("to_refund");
+                        let base = if overdue > 0 {
+                            format!("{overdue} échéance(s) en retard")
+                        } else {
+                            format!("{} facture(s) non soldée(s)", i("owed_count"))
+                        };
+                        if refund > 0.5 {
+                            format!("{base} · {} F à rembourser", amount(refund))
+                        } else {
+                            base
+                        }
                     },
                     if overdue > 0 { c::danger() } else { c::muted() },
                     c::warn(),

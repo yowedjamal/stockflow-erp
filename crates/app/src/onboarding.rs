@@ -70,7 +70,7 @@ impl OnboardingView {
                         if !v.is_null() {
                             let mut set = |e: &Entity<TextInput>, k: &str| {
                                 if let Some(s) = v[k].as_str() {
-                                    e.update(cx, |i, _| i.text = s.to_string());
+                                    e.update(cx, |i, cx| i.set_text(s, cx));
                                 }
                             };
                             set(&this.f_name, "name");

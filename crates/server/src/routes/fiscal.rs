@@ -21,22 +21,36 @@ use crate::audit;
 use crate::auth::{ApiError, AuthUser};
 use crate::state::AppState;
 
-/// Default base URL — the OpenAPI's relative `/sygmef-emcf` lives under the
-/// DGI API host; TEST and PROD share the path on different hosts.
+/// Base URLs — TEST lives on the developper portal, PROD on the api host.
+/// The OpenAPI's relative `/sygmef-emcf` path hangs under each.
 const DEFAULT_BASE: &str = "https://api.impots.bj/sygmef-emcf";
-const TEST_BASE: &str = "https://api.impots.bj/sygmef-emcf-test";
+const TEST_BASE: &str = "https://developper.impots.bj/sygmef-emcf";
+
+fn env_base(env: &str) -> &'static str {
+    if env == "prod" {
+        DEFAULT_BASE
+    } else {
+        TEST_BASE
+    }
+}
 
 struct FiscalSettings {
     enabled: bool,
     auto_normalize: bool,
+    environment: String, // dev | prod
     base_url: String,
     ifu: String,
-    api_token: String,
+    api_token: String, // resolved for `environment`
+    dev_token: String,
+    prod_token: String,
+    declaration_sent: bool,
 }
 
 async fn load_settings(pool: &SqlitePool) -> Result<FiscalSettings, ApiError> {
     let row = sqlx::query(
-        "SELECT enabled, auto_normalize, endpoint_url, ifu, api_token FROM fiscal_settings WHERE id = 1",
+        "SELECT enabled, auto_normalize, environment, endpoint_url, ifu, api_token,
+                dev_token, prod_token, declaration_sent
+         FROM fiscal_settings WHERE id = 1",
     )
     .fetch_optional(pool)
     .await
@@ -45,10 +59,34 @@ async fn load_settings(pool: &SqlitePool) -> Result<FiscalSettings, ApiError> {
         return Ok(FiscalSettings {
             enabled: false,
             auto_normalize: false,
-            base_url: DEFAULT_BASE.into(),
+            environment: "dev".into(),
+            base_url: TEST_BASE.into(),
             ifu: String::new(),
             api_token: String::new(),
+            dev_token: String::new(),
+            prod_token: String::new(),
+            declaration_sent: false,
         });
+    };
+    let environment = r
+        .get::<Option<&str>, _>("environment")
+        .filter(|e| *e == "prod")
+        .unwrap_or("dev")
+        .to_string();
+    let dev_token: String = r.get::<&str, _>("dev_token").to_string();
+    let prod_token: String = r.get::<&str, _>("prod_token").to_string();
+    // Resolve the token for the active environment, falling back to the
+    // legacy single-token column written before v6.
+    let legacy: String = r.get::<&str, _>("api_token").to_string();
+    let api_token = if environment == "prod" {
+        prod_token.clone()
+    } else {
+        dev_token.clone()
+    };
+    let api_token = if api_token.is_empty() {
+        legacy
+    } else {
+        api_token
     };
     Ok(FiscalSettings {
         enabled: r.get::<i64, _>("enabled") != 0,
@@ -56,46 +94,65 @@ async fn load_settings(pool: &SqlitePool) -> Result<FiscalSettings, ApiError> {
         base_url: r
             .get::<Option<&str>, _>("endpoint_url")
             .filter(|s| !s.is_empty())
-            .unwrap_or(DEFAULT_BASE)
+            .unwrap_or_else(|| env_base(&environment))
             .trim_end_matches('/')
             .to_string(),
+        environment,
         ifu: r
             .get::<Option<&str>, _>("ifu")
             .unwrap_or_default()
             .to_string(),
-        api_token: r
-            .get::<Option<&str>, _>("api_token")
-            .unwrap_or_default()
-            .to_string(),
+        api_token,
+        dev_token,
+        prod_token,
+        declaration_sent: r.get::<i64, _>("declaration_sent") != 0,
     })
 }
 
 // ---------- settings endpoints ----------
 
-/// Masked view — the token is write-only from the API's perspective.
+/// Masked view — the tokens are write-only from the API's perspective.
+/// Also reports the onboarding state: which environment is active, whether
+/// the 20 mandatory test invoices all passed, whether the SFE declaration
+/// dossier was sent, and whether a live (production) key is configured.
 pub async fn get_settings(
     auth: AuthUser,
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     auth.require(Module::Fiscal, Permission::Read)?;
     let s = load_settings(&state.pool).await?;
-    let tail: String = s
-        .api_token
-        .chars()
-        .rev()
-        .take(4)
-        .collect::<String>()
-        .chars()
-        .rev()
-        .collect();
+    let tail = |t: &str| -> String {
+        t.chars()
+            .rev()
+            .take(4)
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect()
+    };
+    let (tests_total, tests_done): (i64, i64) = sqlx::query_as(
+        "SELECT COUNT(*), COALESCE(SUM(status = 'done'), 0) FROM fiscal_test_runs",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
     Ok(Json(serde_json::json!({
         "enabled": s.enabled,
         "auto_normalize": s.auto_normalize,
+        "environment": s.environment,
         "endpoint_url": s.base_url,
         "test_endpoint_url": TEST_BASE,
+        "prod_endpoint_url": DEFAULT_BASE,
         "ifu": s.ifu,
         "has_token": !s.api_token.is_empty(),
-        "token_tail": if s.api_token.is_empty() { String::new() } else { tail },
+        "token_tail": if s.api_token.is_empty() { String::new() } else { tail(&s.api_token) },
+        "has_dev_token": !s.dev_token.is_empty(),
+        "has_prod_token": !s.prod_token.is_empty(),
+        "tests_total": tests_total,
+        "tests_done": tests_done,
+        "declaration_ready": tests_done >= 20,
+        "declaration_sent": s.declaration_sent,
+        "live": s.environment == "prod" && !s.prod_token.is_empty(),
     })))
 }
 
@@ -103,34 +160,68 @@ pub async fn get_settings(
 pub struct SettingsInput {
     enabled: Option<bool>,
     auto_normalize: Option<bool>,
+    environment: Option<String>, // 'dev' | 'prod'
     endpoint_url: Option<String>,
     ifu: Option<String>,
-    api_token: Option<String>, // None/"" = keep existing
+    api_token: Option<String>, // token for `environment`; None/"" = keep existing
+    declaration_sent: Option<bool>,
 }
 
-/// Self-service production registration — any company writes its own IFU +
-/// dev/prod token here. The app ships free; certification is configuration.
+/// Self-service registration — the company writes its own IFU + a token per
+/// environment (dev portal key first, production key once the declaration is
+/// accepted by the DGI). The app ships free; certification is configuration.
 pub async fn put_settings(
     auth: AuthUser,
     State(state): State<Arc<AppState>>,
     Json(input): Json<SettingsInput>,
 ) -> Result<StatusCode, ApiError> {
     auth.require(Module::Fiscal, Permission::Admin)?;
+    let cur = load_settings(&state.pool).await?;
+    let environment = input
+        .environment
+        .filter(|e| e == "dev" || e == "prod")
+        .unwrap_or(cur.environment);
+    // A pasted token goes to the slot of the environment being saved.
+    let (dev_token, prod_token) = match input.api_token.filter(|t| !t.is_empty()) {
+        Some(t) if environment == "prod" => (cur.dev_token, t),
+        Some(t) => (t, cur.prod_token),
+        None => (cur.dev_token, cur.prod_token),
+    };
+    let resolved = if environment == "prod" {
+        prod_token.clone()
+    } else {
+        dev_token.clone()
+    };
+    let endpoint_url = input
+        .endpoint_url
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| env_base(&environment).into());
     sqlx::query(
-        "INSERT INTO fiscal_settings (id, enabled, auto_normalize, endpoint_url, ifu, api_token)
-         VALUES (1, COALESCE(?1,0), COALESCE(?2,0), ?3, COALESCE(?4,''), COALESCE(?5,''))
+        "INSERT INTO fiscal_settings
+            (id, enabled, auto_normalize, environment, endpoint_url, ifu,
+             api_token, dev_token, prod_token, declaration_sent)
+         VALUES (1, COALESCE(?1,0), COALESCE(?2,0), ?4, ?3, COALESCE(?5,''),
+                 ?6, ?7, ?8, COALESCE(?9,0))
          ON CONFLICT (id) DO UPDATE SET
             enabled = COALESCE(?1, enabled),
             auto_normalize = COALESCE(?2, auto_normalize),
-            endpoint_url = COALESCE(?3, endpoint_url),
-            ifu = COALESCE(?4, ifu),
-            api_token = COALESCE(?5, api_token)",
+            endpoint_url = ?3,
+            environment = ?4,
+            ifu = COALESCE(?5, ifu),
+            api_token = ?6,
+            dev_token = ?7,
+            prod_token = ?8,
+            declaration_sent = COALESCE(?9, declaration_sent)",
     )
     .bind(input.enabled.map(|b| b as i64))
     .bind(input.auto_normalize.map(|b| b as i64))
-    .bind(input.endpoint_url.filter(|s| !s.is_empty()))
+    .bind(endpoint_url.trim_end_matches('/'))
+    .bind(&environment)
     .bind(input.ifu)
-    .bind(input.api_token.filter(|s| !s.is_empty()))
+    .bind(&resolved)
+    .bind(&dev_token)
+    .bind(&prod_token)
+    .bind(input.declaration_sent.map(|b| b as i64))
     .execute(&state.pool)
     .await
     .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
