@@ -124,7 +124,7 @@ impl Render for Combo {
                         // Not enough room below the trigger → open upward.
                         let below = window.viewport_size().height - e.position.y;
                         this.open_up = below < px(430.);
-                        window.focus(&this.filter.read(cx).focus);
+                        this.filter.update(cx, |f, cx| f.request_focus(cx));
                     }
                     cx.notify();
                 }),

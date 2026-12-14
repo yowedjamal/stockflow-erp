@@ -1,13 +1,14 @@
-//! Text input — gpui ships no widgets, so fields are hand-rolled:
-//! focus handle + key_down capture. Supports Tab / Shift+Tab, Ctrl+V paste,
-//! Ctrl+A (select all, next key replaces), Esc, Enter→Submit.
+//! Text input — adapter over gpui-component's real InputState (cursor,
+//! selection, native clipboard, context menu). Keeps the app's simple API:
+//! `text` mirror, `masked`/`digits`/`numeric` options, Submit/Changed/Cancel
+//! events. The inner widget is created lazily at first render, when a Window
+//! is available.
 
 use gpui::{
-    div, px, rgb, Context, EventEmitter, FocusHandle, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, ParentElement, Render, Styled, Window,
+    AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render, Styled,
+    Subscription, Window,
 };
-
-use crate::ui::c;
+use gpui_component::input::{Input, InputEvent, InputState};
 
 /// Emitted when Enter is pressed while the input is focused.
 pub struct Submit;
@@ -17,14 +18,19 @@ pub struct Cancel;
 pub struct Changed;
 
 pub struct TextInput {
+    /// Current text — kept in sync with the inner widget.
     pub text: String,
     placeholder: String,
     masked: bool,
     numeric: bool,
     digits_only: bool,
     max_len: Option<usize>,
-    select_all: bool,
+    /// Focus handle of the inner widget once created (dummy before).
     pub focus: FocusHandle,
+    want_focus: bool,
+    inner: Option<Entity<InputState>>,
+    pending_set: Option<String>,
+    _subs: Vec<Subscription>,
 }
 
 impl TextInput {
@@ -36,8 +42,11 @@ impl TextInput {
             numeric: false,
             digits_only: false,
             max_len: None,
-            select_all: false,
             focus: cx.focus_handle().tab_stop(true),
+            want_focus: false,
+            inner: None,
+            pending_set: None,
+            _subs: Vec::new(),
         }
     }
 
@@ -60,76 +69,64 @@ impl TextInput {
 
     pub fn set_text(&mut self, s: impl Into<String>, cx: &mut Context<Self>) {
         self.text = s.into();
-        self.select_all = false;
+        self.pending_set = Some(self.text.clone());
         cx.notify();
     }
 
-    fn accepts(&self, c: char) -> bool {
+    /// Focus on the next render — safe to call before the widget exists.
+    pub fn request_focus(&mut self, cx: &mut Context<Self>) {
+        self.want_focus = true;
+        cx.notify();
+    }
+
+    fn sanitize(&self, v: &str) -> String {
         if self.digits_only {
-            return c.is_ascii_digit()
-                && self.max_len.is_none_or(|m| self.text.chars().count() < m);
-        }
-        !c.is_control() && (!self.numeric || c.is_ascii_digit() || ".-".contains(c))
-    }
-
-    fn insert(&mut self, s: &str) {
-        if self.select_all {
-            self.text.clear();
-            self.select_all = false;
-        }
-        for c in s.chars() {
-            let c = if self.numeric && c == ',' { '.' } else { c };
-            if self.accepts(c) {
-                self.text.push(c);
+            let mut s: String = v.chars().filter(|c| c.is_ascii_digit()).collect();
+            if let Some(m) = self.max_len {
+                s = s.chars().take(m).collect();
             }
+            s
+        } else if self.numeric {
+            v.chars()
+                .map(|c| if c == ',' { '.' } else { c })
+                .filter(|c| c.is_ascii_digit() || *c == '.' || *c == '-')
+                .collect()
+        } else {
+            v.to_string()
         }
     }
 
-    fn handle_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let m = &ev.keystroke.modifiers;
-        let key = ev.keystroke.key.as_str();
-        let ctrl = m.control || m.platform;
-        match key {
-            "enter" => {
-                cx.emit(Submit);
-                return;
-            }
-            "escape" => {
-                cx.emit(Cancel);
-                return;
-            }
-            "tab" => {
-                if m.shift {
-                    window.focus_prev();
-                } else {
-                    window.focus_next();
-                }
-                return;
-            }
-            "backspace" => {
-                if self.select_all {
-                    self.text.clear();
-                    self.select_all = false;
-                } else {
-                    self.text.pop();
-                }
-            }
-            "a" if ctrl => self.select_all = !self.text.is_empty(),
-            "v" if ctrl => {
-                if let Some(t) = cx.read_from_clipboard().and_then(|c| c.text()) {
-                    self.insert(t.lines().next().unwrap_or("").trim());
-                }
-            }
-            "shift" | "control" | "alt" | "platform" => return,
-            _ if ctrl => return,
-            _ => {
-                if let Some(ch) = &ev.keystroke.key_char {
-                    self.insert(ch);
-                }
-            }
+    /// Creates the real widget on first render (needs a Window), wires events.
+    fn ensure_inner(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<InputState> {
+        if let Some(i) = &self.inner {
+            return i.clone();
         }
-        cx.emit(Changed);
-        cx.notify();
+        let masked = self.masked;
+        let placeholder = self.placeholder.clone();
+        let inner = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(placeholder)
+                .masked(masked)
+        });
+        self.focus = inner.read(cx).focus_handle(cx);
+        let sub = cx.subscribe(&inner, |this, state, ev: &InputEvent, cx| match ev {
+            InputEvent::Change => {
+                let v = state.read(cx).value().to_string();
+                let clean = this.sanitize(&v);
+                this.text = clean.clone();
+                if clean != v {
+                    // Reject unwanted characters on the next render pass.
+                    this.pending_set = Some(clean);
+                }
+                cx.emit(Changed);
+                cx.notify();
+            }
+            InputEvent::PressEnter { .. } => cx.emit(Submit),
+            _ => {}
+        });
+        self._subs.push(sub);
+        self.inner = Some(inner.clone());
+        inner
     }
 }
 
@@ -139,43 +136,14 @@ impl EventEmitter<Changed> for TextInput {}
 
 impl Render for TextInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let focused = self.focus.is_focused(window);
-        let display = if self.masked {
-            "•".repeat(self.text.chars().count())
-        } else {
-            self.text.clone()
-        };
-        let empty = self.text.is_empty();
-        let shown = if empty && !focused {
-            self.placeholder.clone()
-        } else if focused && !self.select_all {
-            format!("{display}▏")
-        } else {
-            display
-        };
-        div()
-            .track_focus(&self.focus)
-            .w_full()
-            .min_h(px(42.))
-            .px_3()
-            .py_2()
-            .rounded_lg()
-            .bg(rgb(c::field()))
-            .border_1()
-            .border_color(rgb(if focused { c::accent() } else { c::border() }))
-            .text_color(rgb(if empty { c::muted() } else { c::text() }))
-            .cursor_text()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _ev, window, _cx| {
-                    window.focus(&this.focus);
-                }),
-            )
-            .on_key_down(cx.listener(|this, ev, w, cx| this.handle_key(ev, w, cx)))
-            .child(if self.select_all && !empty {
-                div().bg(rgb(c::accent_dim())).child(shown)
-            } else {
-                div().child(shown)
-            })
+        let inner = self.ensure_inner(window, cx);
+        if let Some(v) = self.pending_set.take() {
+            inner.update(cx, |s, cx| s.set_value(v, window, cx));
+        }
+        if self.want_focus {
+            self.want_focus = false;
+            window.focus(&self.focus);
+        }
+        Input::new(&inner).w_full()
     }
 }

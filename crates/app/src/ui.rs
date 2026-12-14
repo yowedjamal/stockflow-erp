@@ -75,6 +75,17 @@ pub mod c {
         warn:        0xd97706, 0xfbbf24;
     }
 }
+
+/// Keep gpui-component's theme in sync with our light/dark palette —
+/// call after load_pref() and after each toggle.
+pub fn sync_lib_theme(cx: &mut gpui::App) {
+    gpui_component::Theme::global_mut(cx).mode = if c::is_dark() {
+        gpui_component::ThemeMode::Dark
+    } else {
+        gpui_component::ThemeMode::Light
+    };
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
     Primary,

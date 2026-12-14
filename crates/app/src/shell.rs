@@ -460,6 +460,7 @@ impl Render for ShellView {
                         MouseButton::Left,
                         cx.listener(|_this, _e, _w, cx| {
                             c::toggle();
+                            crate::ui::sync_lib_theme(cx);
                             cx.notify();
                         }),
                     ),

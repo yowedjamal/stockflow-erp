@@ -128,6 +128,7 @@ fn main() {
         .with_assets(icons::Assets)
         .run(|cx: &mut App| {
             gpui_component::init(cx);
+            ui::sync_lib_theme(cx);
             let bounds = Bounds::centered(None, Size::new(px(1100.), px(700.)), cx);
             cx.open_window(
                 WindowOptions {

@@ -235,10 +235,10 @@ fn choice(id: (&'static str, usize), label: &str, selected: bool) -> gpui::State
 }
 
 impl Render for CreateForm {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.focused_once {
             self.focused_once = true;
-            window.focus(&self.name.read(cx).focus);
+            self.name.update(cx, |i, cx| i.request_focus(cx));
         }
         let is_client = self.kind == FormKind::Client;
         let is_supplier = self.kind == FormKind::Supplier;
