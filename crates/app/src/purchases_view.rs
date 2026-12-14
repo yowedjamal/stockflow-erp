@@ -265,7 +265,14 @@ impl Render for PurchasesView {
             );
         }
 
-        let mut detail_pane = div().flex_1().flex().flex_col().gap_3();
+        let mut detail_pane = div()
+            .id("po-detail-scroll")
+            .flex_1()
+            .min_h(px(0.))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap_3();
         if let Some((_, doc)) = &self.detail {
             let mut fields = div().flex().flex_col().gap_1();
             let mut entries: Vec<(String, Value)> = doc

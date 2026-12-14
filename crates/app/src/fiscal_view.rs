@@ -4,7 +4,7 @@
 
 use gpui::{
     div, px, rgb, AppContext, AsyncApp, Context, Entity, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, Render, Styled, WeakEntity, Window,
+    MouseButton, ParentElement, Render, StatefulInteractiveElement, Styled, WeakEntity, Window,
 };
 use serde_json::{json, Value};
 
@@ -501,7 +501,13 @@ impl Render for FiscalView {
                     ),
             );
 
-        let mut root = div().size_full().flex().flex_col().gap_4();
+        let mut root = div()
+            .id("fiscal-scroll")
+            .size_full()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap_4();
         if !self.embedded {
             root = root.child(title(
                 "Fiscalité — factures certifiées DGI",

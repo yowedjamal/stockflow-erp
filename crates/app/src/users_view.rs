@@ -385,7 +385,7 @@ impl Render for UsersView {
         }
 
         // right: create or edit panel
-        let mut pane = card().flex_1().gap_3();
+        let mut pane = card().gap_3();
         if self.creating {
             pane = pane
                 .child(title(
@@ -553,7 +553,14 @@ impl Render for UsersView {
                     .flex_1()
                     .overflow_hidden()
                     .child(list)
-                    .child(pane),
+                    .child(
+                        div()
+                            .id("user-pane-scroll")
+                            .flex_1()
+                            .min_h(px(0.))
+                            .overflow_y_scroll()
+                            .child(pane),
+                    ),
             )
     }
 }

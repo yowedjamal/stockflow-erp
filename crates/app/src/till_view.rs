@@ -2,7 +2,7 @@
 
 use gpui::{
     div, px, rgb, AppContext, AsyncApp, Context, Entity, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, Render, Styled, WeakEntity, Window,
+    MouseButton, ParentElement, Render, StatefulInteractiveElement, Styled, WeakEntity, Window,
 };
 use serde_json::json;
 
@@ -250,7 +250,9 @@ impl Render for TillView {
         }
 
         div()
+            .id("till-scroll")
             .size_full()
+            .overflow_y_scroll()
             .flex()
             .flex_col()
             .gap_4()
