@@ -141,16 +141,10 @@ impl FiscalView {
                     if let Ok(s) = settings {
                         this.enabled = s["enabled"].as_bool().unwrap_or(false);
                         this.auto_normalize = s["auto_normalize"].as_bool().unwrap_or(false);
-                        this.environment = s["environment"]
-                            .as_str()
-                            .unwrap_or("dev")
-                            .to_string();
-                        this.has_dev_token =
-                            s["has_dev_token"].as_bool().unwrap_or(false);
-                        this.has_prod_token =
-                            s["has_prod_token"].as_bool().unwrap_or(false);
-                        this.declaration_sent =
-                            s["declaration_sent"].as_bool().unwrap_or(false);
+                        this.environment = s["environment"].as_str().unwrap_or("dev").to_string();
+                        this.has_dev_token = s["has_dev_token"].as_bool().unwrap_or(false);
+                        this.has_prod_token = s["has_prod_token"].as_bool().unwrap_or(false);
+                        this.declaration_sent = s["declaration_sent"].as_bool().unwrap_or(false);
                         this.ifu_input.update(cx, |i, cx| {
                             i.set_text(s["ifu"].as_str().unwrap_or_default(), cx)
                         });
@@ -789,20 +783,40 @@ impl Render for FiscalView {
                 .child(badge(
                     &format!(
                         "Clé test : {}",
-                        if self.has_dev_token { "configurée" } else { "absente" }
+                        if self.has_dev_token {
+                            "configurée"
+                        } else {
+                            "absente"
+                        }
                     ),
-                    if self.has_dev_token { Kind::Primary } else { Kind::Secondary },
+                    if self.has_dev_token {
+                        Kind::Primary
+                    } else {
+                        Kind::Secondary
+                    },
                 ))
                 .child(badge(
                     &format!(
                         "Clé production : {}",
-                        if self.has_prod_token { "configurée" } else { "absente" }
+                        if self.has_prod_token {
+                            "configurée"
+                        } else {
+                            "absente"
+                        }
                     ),
-                    if self.has_prod_token { Kind::Primary } else { Kind::Secondary },
+                    if self.has_prod_token {
+                        Kind::Primary
+                    } else {
+                        Kind::Secondary
+                    },
                 ))
                 .child(badge(
                     &format!("Tests DGI : {done}/20"),
-                    if done >= 20 { Kind::Primary } else { Kind::Secondary },
+                    if done >= 20 {
+                        Kind::Primary
+                    } else {
+                        Kind::Secondary
+                    },
                 ))
                 .child(badge(
                     if self.declaration_sent {
@@ -810,10 +824,18 @@ impl Render for FiscalView {
                     } else {
                         "Déclaration non envoyée"
                     },
-                    if self.declaration_sent { Kind::Primary } else { Kind::Secondary },
+                    if self.declaration_sent {
+                        Kind::Primary
+                    } else {
+                        Kind::Secondary
+                    },
                 ))
                 .child(badge(
-                    if live { "Compte live" } else { "Pas de compte live" },
+                    if live {
+                        "Compte live"
+                    } else {
+                        "Pas de compte live"
+                    },
                     if live { Kind::Primary } else { Kind::Secondary },
                 ));
             root = root.child(title(

@@ -75,35 +75,40 @@ impl RolesView {
 
     pub fn load(&self, cx: &mut Context<Self>) {
         let api = self.client.clone();
-        cx.spawn(async move |this: WeakEntity<RolesView>, cx: &mut AsyncApp| {
-            let roles = api.get("/roles").await;
-            this.update(cx, |this, cx| {
-                if let Ok(v) = roles {
-                    this.roles = v
-                        .as_array()
-                        .cloned()
-                        .unwrap_or_default()
-                        .into_iter()
-                        .filter_map(|r| {
-                            Some(RoleRow {
-                                id: r["id"].as_str()?.to_string(),
-                                name: r["name"].as_str()?.to_string(),
-                                description: r["description"].as_str().unwrap_or("").to_string(),
-                                users: r["users"].as_i64().unwrap_or(0),
+        cx.spawn(
+            async move |this: WeakEntity<RolesView>, cx: &mut AsyncApp| {
+                let roles = api.get("/roles").await;
+                this.update(cx, |this, cx| {
+                    if let Ok(v) = roles {
+                        this.roles = v
+                            .as_array()
+                            .cloned()
+                            .unwrap_or_default()
+                            .into_iter()
+                            .filter_map(|r| {
+                                Some(RoleRow {
+                                    id: r["id"].as_str()?.to_string(),
+                                    name: r["name"].as_str()?.to_string(),
+                                    description: r["description"]
+                                        .as_str()
+                                        .unwrap_or("")
+                                        .to_string(),
+                                    users: r["users"].as_i64().unwrap_or(0),
+                                })
                             })
-                        })
-                        .collect();
-                    if let Some(sel) = this.selected {
-                        if sel >= this.roles.len() {
-                            this.selected = None;
-                            this.grants = [[false; 7]; 11];
+                            .collect();
+                        if let Some(sel) = this.selected {
+                            if sel >= this.roles.len() {
+                                this.selected = None;
+                                this.grants = [[false; 7]; 11];
+                            }
                         }
                     }
-                }
-                cx.notify();
-            })
-            .ok();
-        })
+                    cx.notify();
+                })
+                .ok();
+            },
+        )
         .detach();
     }
 
@@ -112,33 +117,37 @@ impl RolesView {
         self.creating = false;
         self.dirty = false;
         self.status = String::new();
-        let Some(role) = self.roles.get(i) else { return };
+        let Some(role) = self.roles.get(i) else {
+            return;
+        };
         let rid = role.id.clone();
         let api = self.client.clone();
-        cx.spawn(async move |this: WeakEntity<RolesView>, cx: &mut AsyncApp| {
-            let r = api.get(&format!("/roles/{rid}/grants")).await;
-            this.update(cx, |this, cx| {
-                this.grants = [[false; 7]; 11];
-                if let Ok(v) = r {
-                    for g in v.as_array().cloned().unwrap_or_default() {
-                        let module = g["module"].as_str().unwrap_or("");
-                        let perms = g["permissions"].as_array().cloned().unwrap_or_default();
-                        let Some(mi) = MODULES.iter().position(|(k, _)| *k == module) else {
-                            continue;
-                        };
-                        for p in perms {
-                            if let Some(ps) = p.as_str() {
-                                if let Some(pi) = PERMS.iter().position(|(k, _)| *k == ps) {
-                                    this.grants[mi][pi] = true;
+        cx.spawn(
+            async move |this: WeakEntity<RolesView>, cx: &mut AsyncApp| {
+                let r = api.get(&format!("/roles/{rid}/grants")).await;
+                this.update(cx, |this, cx| {
+                    this.grants = [[false; 7]; 11];
+                    if let Ok(v) = r {
+                        for g in v.as_array().cloned().unwrap_or_default() {
+                            let module = g["module"].as_str().unwrap_or("");
+                            let perms = g["permissions"].as_array().cloned().unwrap_or_default();
+                            let Some(mi) = MODULES.iter().position(|(k, _)| *k == module) else {
+                                continue;
+                            };
+                            for p in perms {
+                                if let Some(ps) = p.as_str() {
+                                    if let Some(pi) = PERMS.iter().position(|(k, _)| *k == ps) {
+                                        this.grants[mi][pi] = true;
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                cx.notify();
-            })
-            .ok();
-        })
+                    cx.notify();
+                })
+                .ok();
+            },
+        )
         .detach();
         cx.notify();
     }
@@ -176,9 +185,8 @@ impl RolesView {
                     .filter(|(pi, _)| self.grants[mi][*pi])
                     .map(|(_, (pkey, _))| *pkey)
                     .collect();
-                (!perms.is_empty()).then(|| {
-                    serde_json::json!({"module": mkey, "permissions": perms})
-                })
+                (!perms.is_empty())
+                    .then(|| serde_json::json!({"module": mkey, "permissions": perms}))
             })
             .collect();
         serde_json::Value::Array(grants)
@@ -200,38 +208,40 @@ impl RolesView {
             self.busy = true;
             self.status = "Création…".into();
             cx.notify();
-            cx.spawn(async move |this: WeakEntity<RolesView>, cx: &mut AsyncApp| {
-                let r = api
-                    .post(
-                        "/roles",
-                        serde_json::json!({"name": name, "description": desc}),
-                    )
-                    .await;
-                let r = match r {
-                    Ok(v) => {
-                        let id = v["id"].as_str().unwrap_or("").to_string();
-                        api.put(&format!("/roles/{id}/grants"), payload)
-                            .await
-                            .map(|_| id)
-                    }
-                    Err(e) => Err(e),
-                };
-                this.update(cx, |this, cx| {
-                    this.busy = false;
-                    match r {
-                        Ok(id) => {
-                            this.creating = false;
-                            this.dirty = false;
-                            this.status = "✓ Rôle créé.".into();
-                            this.load(cx);
-                            this.selected = this.roles.iter().position(|r| r.id == id);
+            cx.spawn(
+                async move |this: WeakEntity<RolesView>, cx: &mut AsyncApp| {
+                    let r = api
+                        .post(
+                            "/roles",
+                            serde_json::json!({"name": name, "description": desc}),
+                        )
+                        .await;
+                    let r = match r {
+                        Ok(v) => {
+                            let id = v["id"].as_str().unwrap_or("").to_string();
+                            api.put(&format!("/roles/{id}/grants"), payload)
+                                .await
+                                .map(|_| id)
                         }
-                        Err(e) => this.status = friendly_error(&e),
-                    }
-                    cx.notify();
-                })
-                .ok();
-            })
+                        Err(e) => Err(e),
+                    };
+                    this.update(cx, |this, cx| {
+                        this.busy = false;
+                        match r {
+                            Ok(id) => {
+                                this.creating = false;
+                                this.dirty = false;
+                                this.status = "✓ Rôle créé.".into();
+                                this.load(cx);
+                                this.selected = this.roles.iter().position(|r| r.id == id);
+                            }
+                            Err(e) => this.status = friendly_error(&e),
+                        }
+                        cx.notify();
+                    })
+                    .ok();
+                },
+            )
             .detach();
         } else if let Some(role) = self.selected.and_then(|i| self.roles.get(i)) {
             let rid = role.id.clone();
@@ -272,24 +282,26 @@ impl RolesView {
         self.status = "Suppression…".into();
         cx.notify();
         let api = self.client.clone();
-        cx.spawn(async move |this: WeakEntity<RolesView>, cx: &mut AsyncApp| {
-            let r = api.del(&format!("/roles/{rid}")).await;
-            this.update(cx, |this, cx| {
-                this.busy = false;
-                match r {
-                    Ok(_) => {
-                        this.selected = None;
-                        this.grants = [[false; 7]; 11];
-                        this.dirty = false;
-                        this.status = "✓ Rôle supprimé.".into();
-                        this.load(cx);
+        cx.spawn(
+            async move |this: WeakEntity<RolesView>, cx: &mut AsyncApp| {
+                let r = api.del(&format!("/roles/{rid}")).await;
+                this.update(cx, |this, cx| {
+                    this.busy = false;
+                    match r {
+                        Ok(_) => {
+                            this.selected = None;
+                            this.grants = [[false; 7]; 11];
+                            this.dirty = false;
+                            this.status = "✓ Rôle supprimé.".into();
+                            this.load(cx);
+                        }
+                        Err(e) => this.status = friendly_error(&e),
                     }
-                    Err(e) => this.status = friendly_error(&e),
-                }
-                cx.notify();
-            })
-            .ok();
-        })
+                    cx.notify();
+                })
+                .ok();
+            },
+        )
         .detach();
     }
 }
@@ -453,29 +465,32 @@ impl Render for RolesView {
 
         // action bar
         if self.creating {
-            pane = pane.child(
-                div()
-                    .flex()
-                    .gap_3()
-                    .child(
-                        button(
-                            "r-create",
-                            if self.busy { "Création…" } else { "Créer le rôle" },
-                            Kind::Primary,
+            pane =
+                pane.child(
+                    div()
+                        .flex()
+                        .gap_3()
+                        .child(
+                            button(
+                                "r-create",
+                                if self.busy {
+                                    "Création…"
+                                } else {
+                                    "Créer le rôle"
+                                },
+                                Kind::Primary,
+                            )
+                            .on_click(cx.listener(|this, _e, _w, cx| this.save(cx))),
                         )
-                        .on_click(cx.listener(|this, _e, _w, cx| this.save(cx))),
-                    )
-                    .child(
-                        button("r-cancel", "Annuler", Kind::Secondary).on_click(cx.listener(
-                            |this, _e, _w, cx| {
+                        .child(button("r-cancel", "Annuler", Kind::Secondary).on_click(
+                            cx.listener(|this, _e, _w, cx| {
                                 this.creating = false;
                                 this.grants = [[false; 7]; 11];
                                 this.status = String::new();
                                 cx.notify();
-                            },
+                            }),
                         )),
-                    ),
-            );
+                );
         } else if let Some(role) = self.selected.and_then(|i| self.roles.get(i)) {
             let mut bar = div().flex().gap_3().flex_wrap().child(
                 button(
@@ -520,8 +535,20 @@ impl Render for RolesView {
                             .on_click(cx.listener(|this, _e, _w, cx| this.load(cx))),
                     ),
             )
-            .child(div().flex().gap_4().flex_1().overflow_hidden().child(list).child(
-                div().flex_1().id("role-pane").overflow_y_scroll().child(pane),
-            ))
+            .child(
+                div()
+                    .flex()
+                    .gap_4()
+                    .flex_1()
+                    .overflow_hidden()
+                    .child(list)
+                    .child(
+                        div()
+                            .flex_1()
+                            .id("role-pane")
+                            .overflow_y_scroll()
+                            .child(pane),
+                    ),
+            )
     }
 }

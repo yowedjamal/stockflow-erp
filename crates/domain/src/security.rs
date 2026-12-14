@@ -8,7 +8,7 @@ pub struct User {
     pub id: Uuid,
     pub login: String,
     pub display_name: String,
-    pub role_id: String, // TEXT ids — "role-supervisor" as well as uuids
+    pub role_id: String,        // TEXT ids — "role-supervisor" as well as uuids
     pub agent_id: Option<Uuid>, // seller identity recorded on invoices
     pub is_supervisor: bool,
     pub is_active: bool,
@@ -17,7 +17,7 @@ pub struct User {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Role {
-    pub id: String, // TEXT ids — "role-supervisor" as well as uuids
+    pub id: String,   // TEXT ids — "role-supervisor" as well as uuids
     pub name: String, // was DROITS.libprofil
     pub description: String,
 }

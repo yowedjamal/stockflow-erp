@@ -130,12 +130,11 @@ pub async fn get_settings(
             .rev()
             .collect()
     };
-    let (tests_total, tests_done): (i64, i64) = sqlx::query_as(
-        "SELECT COUNT(*), COALESCE(SUM(status = 'done'), 0) FROM fiscal_test_runs",
-    )
-    .fetch_one(&state.pool)
-    .await
-    .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
+    let (tests_total, tests_done): (i64, i64) =
+        sqlx::query_as("SELECT COUNT(*), COALESCE(SUM(status = 'done'), 0) FROM fiscal_test_runs")
+            .fetch_one(&state.pool)
+            .await
+            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
     Ok(Json(serde_json::json!({
         "enabled": s.enabled,
         "auto_normalize": s.auto_normalize,
@@ -1048,11 +1047,13 @@ pub async fn declaration(
             _ => typ,
         };
         let req: serde_json::Value = serde_json::from_str(
-            t.get::<Option<&str>, _>("request_payload").unwrap_or("null"),
+            t.get::<Option<&str>, _>("request_payload")
+                .unwrap_or("null"),
         )
         .unwrap_or_default();
         let resp: serde_json::Value = serde_json::from_str(
-            t.get::<Option<&str>, _>("response_payload").unwrap_or("null"),
+            t.get::<Option<&str>, _>("response_payload")
+                .unwrap_or("null"),
         )
         .unwrap_or_default();
         let client = req["client"]["name"]

@@ -497,12 +497,7 @@ impl Render for DocBrowser {
                     .cursor_pointer()
                     .flex()
                     .gap_3()
-                    .child(
-                        div()
-                            .w(px(120.))
-                            .whitespace_nowrap()
-                            .child(num),
-                    )
+                    .child(div().w(px(120.)).whitespace_nowrap().child(num))
                     .child(
                         div()
                             .w(px(100.))
@@ -650,10 +645,11 @@ impl Render for DocBrowser {
                 {
                     let a = *a;
                     actions = actions.child(
-                        button(SharedString::from(a.label()), a.label(), Kind::Primary)
-                            .on_click(cx.listener(move |this, _e, _w, cx| {
+                        button(SharedString::from(a.label()), a.label(), Kind::Primary).on_click(
+                            cx.listener(move |this, _e, _w, cx| {
                                 this.act(a, cx);
-                            })),
+                            }),
+                        ),
                     );
                 }
                 if actions_list.iter().any(|a| matches!(a, Action::Print)) {
@@ -663,19 +659,11 @@ impl Render for DocBrowser {
                     );
                 }
                 actions = actions.child(div().flex_1());
-                if actions_list
-                    .iter()
-                    .any(|a| matches!(a, Action::CreditNote))
-                {
+                if actions_list.iter().any(|a| matches!(a, Action::CreditNote)) {
                     actions = actions.child(
-                        button(
-                            "a-cn",
-                            "Faire un avoir (corriger)",
-                            Kind::Secondary,
-                        )
-                        .on_click(cx.listener(|this, _e, _w, cx| {
-                            this.act(Action::CreditNote, cx)
-                        })),
+                        button("a-cn", "Faire un avoir (corriger)", Kind::Secondary).on_click(
+                            cx.listener(|this, _e, _w, cx| this.act(Action::CreditNote, cx)),
+                        ),
                     );
                 }
                 if actions_list.iter().any(|a| matches!(a, Action::Void)) {
@@ -685,9 +673,8 @@ impl Render for DocBrowser {
                         "Annuler le document"
                     };
                     actions = actions.child(
-                        button("a-void", label, Kind::Danger).on_click(
-                            cx.listener(|this, _e, _w, cx| this.act(Action::Void, cx)),
-                        ),
+                        button("a-void", label, Kind::Danger)
+                            .on_click(cx.listener(|this, _e, _w, cx| this.act(Action::Void, cx))),
                     );
                 }
                 detail_pane = detail_pane.child(actions);

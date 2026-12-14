@@ -382,24 +382,24 @@ pub fn lines_table(lines: &[Map<String, Value>], price_key: &str) -> Div {
                     .text_ellipsis()
                     .child(article),
             )
-                .child(div().w(px(60.)).text_right().child(money_dec(qty)))
-                .child(div().w(px(110.)).text_right().child(money_dec(price)))
-                .child(
-                    div()
-                        .w(px(70.))
-                        .text_right()
-                        .text_color(rgb(c::muted()))
-                        .child(discount),
-                )
-                .child(
-                    div()
-                        .w(px(110.))
-                        .text_color(rgb(c::muted()))
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .child(tax),
-                )
-                .child(div().w(px(110.)).text_right().child(money_dec(total))),
+            .child(div().w(px(60.)).text_right().child(money_dec(qty)))
+            .child(div().w(px(110.)).text_right().child(money_dec(price)))
+            .child(
+                div()
+                    .w(px(70.))
+                    .text_right()
+                    .text_color(rgb(c::muted()))
+                    .child(discount),
+            )
+            .child(
+                div()
+                    .w(px(110.))
+                    .text_color(rgb(c::muted()))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .child(tax),
+            )
+            .child(div().w(px(110.)).text_right().child(money_dec(total))),
         );
     }
     table

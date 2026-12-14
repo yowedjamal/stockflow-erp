@@ -209,25 +209,24 @@ impl Render for DashboardView {
                         }
                         if self.can(Module::Purchasing, Permission::Create) {
                             bar = bar.child(
-                                button(
-                                    "q-po",
-                                    "+ Commande fournisseur",
-                                    Kind::Secondary,
-                                )
-                                .on_click(
+                                button("q-po", "+ Commande fournisseur", Kind::Secondary).on_click(
                                     cx.listener(|_t, _e, _w, cx| cx.emit(Shortcut(Go::NewPO))),
                                 ),
                             );
                         }
                         if self.can(Module::Tiers, Permission::Create) {
-                            bar = bar.child(button("q-client", "+ Client", Kind::Secondary).on_click(
-                                cx.listener(|_t, _e, _w, cx| cx.emit(Shortcut(Go::NewClient))),
-                            ));
+                            bar = bar.child(
+                                button("q-client", "+ Client", Kind::Secondary).on_click(
+                                    cx.listener(|_t, _e, _w, cx| cx.emit(Shortcut(Go::NewClient))),
+                                ),
+                            );
                         }
                         if self.can(Module::Catalog, Permission::Create) {
-                            bar = bar.child(button("q-product", "+ Produit", Kind::Secondary).on_click(
-                                cx.listener(|_t, _e, _w, cx| cx.emit(Shortcut(Go::NewProduct))),
-                            ));
+                            bar = bar.child(
+                                button("q-product", "+ Produit", Kind::Secondary).on_click(
+                                    cx.listener(|_t, _e, _w, cx| cx.emit(Shortcut(Go::NewProduct))),
+                                ),
+                            );
                         }
                         bar
                     }),
@@ -619,15 +618,11 @@ impl Render for DashboardView {
                             .border_b_1()
                             .border_color(rgb(c::border()))
                             .child(div().child(p["name"].as_str().unwrap_or("").to_string()))
-                            .child(
-                                div()
-                                    .text_color(rgb(c::danger()))
-                                    .child(format!(
-                                        "{} en stock (seuil {})",
-                                        p["physical"].as_str().unwrap_or("0"),
-                                        p["reorder_level"].as_str().unwrap_or("0")
-                                    )),
-                            ),
+                            .child(div().text_color(rgb(c::danger())).child(format!(
+                                "{} en stock (seuil {})",
+                                p["physical"].as_str().unwrap_or("0"),
+                                p["reorder_level"].as_str().unwrap_or("0")
+                            ))),
                     );
                 }
                 page = page.child(low_card);

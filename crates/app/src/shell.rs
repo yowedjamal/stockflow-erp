@@ -19,12 +19,12 @@ use crate::import_view::ImportView;
 use crate::input::{Changed, TextInput};
 use crate::invoice::{EditorDone, EditorKind, InvoiceEditor};
 use crate::purchases_view::PurchasesView;
+use crate::roles_view::RolesView;
 use crate::till_view::TillView;
 use crate::ui::{
     button, c, cell_text, column_hidden, column_label, column_rank, friendly_error, header,
     status_line, title, Kind,
 };
-use crate::roles_view::RolesView;
 use crate::users_view::UsersView;
 use best_domain::{Module, ModuleGrant, Session};
 
@@ -791,9 +791,8 @@ impl Render for ShellView {
             let name = self.session.user.display_name.clone();
             let grants = self.session.grants.clone();
             let supervisor = self.session.user.is_supervisor;
-            let dash = cx.new(|cx| {
-                DashboardView::new(self.client.clone(), name, grants, supervisor, cx)
-            });
+            let dash =
+                cx.new(|cx| DashboardView::new(self.client.clone(), name, grants, supervisor, cx));
             let sub = cx.subscribe(&dash, |this, _e, s: &Shortcut, cx| match s.0 {
                 Go::NewInvoice => this.open_editor(EditorKind::Invoice, cx),
                 Go::NewPO => this.open_editor(EditorKind::PurchaseOrder, cx),

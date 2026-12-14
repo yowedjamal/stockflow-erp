@@ -49,7 +49,11 @@ impl AuditView {
                     this.busy = false;
                     match r {
                         Ok(v) => {
-                            this.rows = v.as_array().cloned().unwrap_or_default().into_iter()
+                            this.rows = v
+                                .as_array()
+                                .cloned()
+                                .unwrap_or_default()
+                                .into_iter()
                                 .filter_map(|o| o.as_object().cloned())
                                 .collect();
                             this.grid_dirty = true;

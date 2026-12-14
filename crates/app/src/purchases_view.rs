@@ -288,12 +288,7 @@ impl Render for PurchasesView {
                     .cursor_pointer()
                     .flex()
                     .gap_3()
-                    .child(
-                        div()
-                            .w(px(110.))
-                            .whitespace_nowrap()
-                            .child(num),
-                    )
+                    .child(div().w(px(110.)).whitespace_nowrap().child(num))
                     .child(
                         div()
                             .w(px(150.))
