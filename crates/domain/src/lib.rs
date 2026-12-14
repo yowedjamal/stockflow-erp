@@ -1,7 +1,7 @@
-//! best-domain — clean-room domain model for the Prun-Stock rebuild.
+//! best-domain — clean-room domain model for the StockFlow ERP.
 //!
-//! Entity names are derived from the shipped app's embedded data dictionary
-//! (see `_analysis/REVERSE_ENGINEERING.md`). Unlike the legacy schema, this
+//! Entity names are derived from the legacy app's embedded data dictionary.
+//! Unlike the legacy schema, this
 //! model is normalized: one stock-movement ledger, one auth system, no
 //! `*SUPPR` tombstone tables (documents carry a void state + audit log).
 

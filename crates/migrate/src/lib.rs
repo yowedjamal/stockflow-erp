@@ -1,10 +1,10 @@
 //! best-migrate — source-agnostic import framework.
 //!
-//! Design: every legacy source (Prun-Stock HFSQL files, Excel/CSV exports,
-//! other ERP dumps, JSON, SQL dumps) is an `SourceAdapter` emitting normalized
+//! Design: every legacy source (HFSQL files, Excel/CSV exports, other ERP
+//! dumps, JSON, SQL dumps) is an `SourceAdapter` emitting normalized
 //! `Record`s tagged by `EntityKind`. A `Pipeline` maps records onto the
 //! best-erp API / database with per-item results, so imports are resumable,
-//! auditable and repeatable from ANY source — not just Prun-Stock.
+//! auditable and repeatable from ANY source.
 
 pub mod adapters;
 mod pipeline;

@@ -1,8 +1,7 @@
 # StockFlow
 
-A modern, modular rebuild of **Prun-Stock** — a WinDev/HFSQL stock & invoicing
-ERP used by a distribution business in Cotonou, Benin. Rewritten from scratch
-in Rust, with **Bénin e-MECeF fiscal compliance** built in.
+A modern, modular **stock & invoicing ERP** for distribution businesses in
+Benin — written in Rust, with **Bénin e-MECeF fiscal compliance** built in.
 
 - Stack: **Rust + gpui desktop client**, **Axum REST API**, **SQLite**
   (LAN multi-user via the server; `DATABASE_URL` switchable to Postgres later).

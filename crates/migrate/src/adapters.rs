@@ -92,18 +92,18 @@ impl SourceAdapter for CsvDir {
     }
 }
 
-/// Prun-Stock HFSQL Classic adapter.
+/// Legacy HFSQL Classic adapter.
 ///
 /// Status: STUB. `.FIC` files are compressed/indexed by the proprietary
 /// HFSQL engine — the header carries a `PCS` signature + the analysis GUID
-/// (cross-checked against `Prun-Stock.REP`). Two supported paths:
+/// (cross-checked against the legacy `.REP` manifest). Two supported paths:
 ///
 ///   1. Preferred: install the PC SOFT **HFSQL ODBC driver / WDMAP** on the
 ///      machine hosting the data, export each table to CSV, then feed this
 ///      `CsvDir` adapter with the entity mapping below.
 ///   2. Write a native .FIC reader — significant format work, deferred.
 ///
-/// Known entity mapping for the Prun-Stock 90-file schema:
+/// Known entity mapping for the legacy 90-file schema:
 ///   Client→Client, Fournisseur→Supplier, Produit→Product, Famille→ProductFamily,
 ///   Facture→Invoice, LigneFac→InvoiceLine, Reglement→Payment,
 ///   UTILISATEUR→User, MOUVEMENT/MvtStock→StockMovement.
@@ -112,7 +112,7 @@ pub struct HfsqlExport {
 }
 
 impl HfsqlExport {
-    /// Suggested filename→entity mapping for a Prun-Stock CSV export.
+    /// Suggested filename→entity mapping for a legacy CSV export.
     pub fn entity_map() -> HashMap<String, EntityKind> {
         HashMap::from([
             ("client".into(), EntityKind::Client),
