@@ -46,6 +46,50 @@ fn dgi_error(e: &anyhow::Error) -> String {
     friendly_error(e)
 }
 
+/// The DGI answers `tokenValid` with a date, not a boolean — it is the end of
+/// the key's validity period. `serverDateTime` tells us "now" on their side.
+enum Validity {
+    Valid(Option<String>),
+    Expired(String),
+    Rejected,
+}
+
+fn fr_date(s: &str) -> String {
+    chrono::DateTime::parse_from_rfc3339(s)
+        .map(|d| d.format("%d/%m/%Y").to_string())
+        .unwrap_or_else(|_| s.to_string())
+}
+
+fn token_validity(v: &Value) -> Validity {
+    let tv = &v["tokenValid"];
+    if tv.as_bool() == Some(true) {
+        return Validity::Valid(None);
+    }
+    let Some(raw) = tv.as_str() else {
+        return Validity::Rejected;
+    };
+    let now = v["serverDateTime"]
+        .as_str()
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .map(|d| d.with_timezone(&chrono::Utc))
+        .unwrap_or_else(chrono::Utc::now);
+    let Some(at) = chrono::DateTime::parse_from_rfc3339(raw)
+        .ok()
+        .map(|d| d.with_timezone(&chrono::Utc))
+    else {
+        return if raw == "true" {
+            Validity::Valid(None)
+        } else {
+            Validity::Rejected
+        };
+    };
+    if at > now {
+        Validity::Valid(Some(fr_date(raw)))
+    } else {
+        Validity::Expired(fr_date(raw))
+    }
+}
+
 impl FiscalView {
     pub fn embedded(mut self) -> Self {
         self.embedded = true;
@@ -181,17 +225,21 @@ impl FiscalView {
                     match r {
                         Ok(v) => {
                             this.emcf_detail = format!("Réponse DGI : {v}");
-                            let valid = v["tokenValid"].as_bool().unwrap_or_else(|| {
-                                v["tokenValid"].as_str().is_some_and(|s| s == "true")
-                            });
-                            this.emcf_status = if valid {
-                                format!(
-                                    "✓ Clé valide — IFU {} · machine {}",
-                                    v["ifu"].as_str().unwrap_or("?"),
-                                    v["nim"].as_str().unwrap_or("?"),
-                                )
-                            } else {
-                                "⚠ La DGI répond, mais la clé n'est pas encore valide (elle s'active à sa date de début — demandez la date à la DGI).".into()
+                            let ifu = v["ifu"].as_str().unwrap_or("?");
+                            let nim = v["nim"].as_str().unwrap_or("?");
+                            this.emcf_status = match token_validity(&v) {
+                                Validity::Valid(until) => {
+                                    let suffix = until
+                                        .map(|d| format!(" jusqu'au {d}"))
+                                        .unwrap_or_default();
+                                    format!("✓ Clé valide{suffix} — IFU {ifu} · machine {nim}")
+                                }
+                                Validity::Expired(at) => {
+                                    format!("⚠ La clé a expiré le {at}. Demandez-en une nouvelle à la DGI.")
+                                }
+                                Validity::Rejected => {
+                                    "⚠ La DGI rejette cette clé. Vérifiez que c'est bien la clé de l'environnement TEST.".into()
+                                }
                             };
                         }
                         Err(e) => {
