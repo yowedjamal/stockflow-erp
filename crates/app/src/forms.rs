@@ -1,8 +1,8 @@
 //! Create forms — client and product. Emitted Saved → parent refreshes grid.
 
 use gpui::{
-    div, px, rgb, AppContext, AsyncApp, Context, Entity, EventEmitter, InteractiveElement,
-    IntoElement, MouseButton, ParentElement, Render, Styled, Subscription, WeakEntity, Window,
+    div, rgb, AppContext, AsyncApp, Context, Entity, EventEmitter, InteractiveElement, IntoElement,
+    MouseButton, ParentElement, Render, Styled, Subscription, WeakEntity, Window,
 };
 use serde_json::json;
 
@@ -242,7 +242,7 @@ impl Render for CreateForm {
         }
         let is_client = self.kind == FormKind::Client;
         let is_supplier = self.kind == FormKind::Supplier;
-        let mut form = card().w(px(520.)).gap_4().child(title(
+        let mut form = card().flex_1().gap_4().child(title(
             match self.kind {
                 FormKind::Client => "Nouveau client",
                 FormKind::Supplier => "Nouveau fournisseur",

@@ -334,17 +334,17 @@ impl Render for FiscalView {
                     .flex()
                     .gap_4()
                     .flex_wrap()
-                    .child(div().w(px(320.)).child(field(
+                    .child(div().flex_1().min_w(px(240.)).child(field(
                         "IFU de l'entreprise",
                         Some("13 chiffres — le même que sur la fiche entreprise"),
                         self.ifu_input.clone(),
                     )))
-                    .child(div().w(px(420.)).child(field(
+                    .child(div().flex_1().min_w(px(320.)).child(field(
                         "Adresse du serveur DGI",
                         Some("Gardez l'adresse proposée sauf indication contraire de la DGI"),
                         self.endpoint_input.clone(),
                     )))
-                    .child(div().w(px(420.)).child(field(
+                    .child(div().flex_1().min_w(px(320.)).child(field(
                         "Clé d'accès (token)",
                         Some("Reçue de la DGI. Stockée de façon sécurisée, jamais réaffichée en entier."),
                         self.token_input.clone(),

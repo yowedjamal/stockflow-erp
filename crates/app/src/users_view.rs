@@ -4,7 +4,7 @@
 use crate::api::Client;
 use crate::combo::Combo;
 use crate::input::TextInput;
-use crate::ui::{button, c, card, field, friendly_error, status_line, title, Kind};
+use crate::ui::{badge, button, c, card, field, friendly_error, status_line, title, Kind};
 use gpui::{
     div, px, rgb, AppContext, AsyncApp, Context, Entity, InteractiveElement, IntoElement,
     MouseButton, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled,
@@ -357,16 +357,14 @@ impl Render for UsersView {
                             .flex()
                             .justify_between()
                             .child(div().child(u.display_name.clone()))
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(rgb(if u.is_active {
-                                        c::ok()
-                                    } else {
-                                        c::danger()
-                                    }))
-                                    .child(if u.is_active { "Actif" } else { "Désactivé" }),
-                            ),
+                            .child(badge(
+                                if u.is_active { "Actif" } else { "Désactivé" },
+                                if u.is_active {
+                                    Kind::Primary
+                                } else {
+                                    Kind::Danger
+                                },
+                            )),
                     )
                     .child(div().text_sm().text_color(rgb(c::muted())).child(format!(
                         "{}  ·  {}",

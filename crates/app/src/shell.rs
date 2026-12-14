@@ -18,7 +18,7 @@ use crate::purchases_view::PurchasesView;
 use crate::till_view::TillView;
 use crate::ui::{
     button, c, cell_text, column_hidden, column_label, column_rank, column_width, friendly_error,
-    status_line, title, Kind,
+    header, status_line, title, Kind,
 };
 use crate::users_view::UsersView;
 use best_domain::{Module, ModuleGrant, Session};
@@ -294,11 +294,13 @@ impl ShellView {
             .overflow_y_scroll()
             .flex_1();
         for (i, row) in shown.iter().enumerate() {
-            let mut line = div().flex().px_3().py_2().bg(rgb(if i % 2 == 0 {
-                c::row_a()
-            } else {
-                c::row_b()
-            }));
+            let mut line = div()
+                .id(("gr", i))
+                .flex()
+                .px_3()
+                .py_2()
+                .bg(rgb(if i % 2 == 0 { c::row_a() } else { c::row_b() }))
+                .hover(|s| s.bg(rgb(c::accent_dim())));
             for h in &cols {
                 line = line.child(
                     div()
@@ -625,83 +627,77 @@ impl Render for ShellView {
                 }))
         } else if let Some(d) = &self.docs {
             page()
-                .child(title(&module_label, subtitle(module_id)))
-                .child(
-                    div()
-                        .flex()
-                        .gap_3()
-                        .flex_wrap()
-                        .child(
-                            button("new-invoice", "+ Nouvelle facture", Kind::Primary)
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|this, _e, _w, cx| {
-                                        this.open_editor(EditorKind::Invoice, cx);
-                                    }),
-                                ),
-                        )
-                        .child(
-                            button("new-quote", "+ Nouveau devis", Kind::Secondary).on_mouse_down(
+                .child(header(
+                    &module_label,
+                    subtitle(module_id),
+                    vec![
+                        button("new-invoice", "+ Nouvelle facture", Kind::Primary)
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _e, _w, cx| {
+                                    this.open_editor(EditorKind::Invoice, cx);
+                                }),
+                            )
+                            .into_any_element(),
+                        button("new-quote", "+ Nouveau devis", Kind::Secondary)
+                            .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(|this, _e, _w, cx| {
                                     this.open_editor(EditorKind::Quote, cx);
                                 }),
-                            ),
-                        ),
-                )
+                            )
+                            .into_any_element(),
+                    ],
+                ))
                 .child(d.clone())
         } else if let Some(p) = &self.purchases {
             page()
-                .child(title(&module_label, subtitle(module_id)))
-                .child(
-                    div()
-                        .flex()
-                        .gap_3()
-                        .flex_wrap()
-                        .child(
-                            button("new-po", "+ Commande fournisseur", Kind::Primary)
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|this, _e, _w, cx| {
-                                        this.open_editor(EditorKind::PurchaseOrder, cx);
-                                    }),
-                                ),
-                        )
-                        .child(
-                            button("new-supplier", "+ Nouveau fournisseur", Kind::Secondary)
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|this, _e, _w, cx| {
-                                        this.open_form(FormKind::Supplier, cx);
-                                    }),
-                                ),
-                        )
-                        .child(
-                            button("po-refresh", "Actualiser", Kind::Secondary).on_mouse_down(
+                .child(header(
+                    &module_label,
+                    subtitle(module_id),
+                    vec![
+                        button("new-po", "+ Commande fournisseur", Kind::Primary)
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _e, _w, cx| {
+                                    this.open_editor(EditorKind::PurchaseOrder, cx);
+                                }),
+                            )
+                            .into_any_element(),
+                        button("new-supplier", "+ Nouveau fournisseur", Kind::Secondary)
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _e, _w, cx| {
+                                    this.open_form(FormKind::Supplier, cx);
+                                }),
+                            )
+                            .into_any_element(),
+                        button("po-refresh", "Actualiser", Kind::Secondary)
+                            .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(|this, _e, _w, cx| {
                                     if let Some(p) = &this.purchases {
                                         p.update(cx, |p, cx| p.load(cx));
                                     }
                                 }),
-                            ),
-                        ),
-                )
+                            )
+                            .into_any_element(),
+                    ],
+                ))
                 .child(p.clone())
         } else if let Some(f) = &self.finance {
             page()
-                .child(title(&module_label, subtitle(module_id)))
+                .child(header(&module_label, subtitle(module_id), vec![]))
                 .child(f.clone())
         } else {
-            let pane = page().child(title(&module_label, subtitle(module_id)));
             let form_kind = match module_id {
                 "tiers" => Some(FormKind::Client),
                 "catalog" => Some(FormKind::Product),
                 _ => None,
             };
-            let mut bar = div().flex().gap_3().items_center().flex_wrap();
+            let mut actions: Vec<gpui::AnyElement> = Vec::new();
             if let Some(fk) = form_kind {
-                bar = bar.child(
+                actions.push(
                     button(
                         "new-entity",
                         if fk == FormKind::Client {
@@ -717,20 +713,30 @@ impl Render for ShellView {
                         cx.listener(move |this, _e, _w, cx| {
                             this.open_form(fk, cx);
                         }),
-                    ),
+                    )
+                    .into_any_element(),
                 );
             }
-            if list_endpoint(module_id).is_some() {
-                bar = bar
-                    .child(div().w(px(320.)).child(self.search.clone()))
-                    .child(
-                        button("refresh", "Actualiser", Kind::Secondary).on_mouse_down(
+            let has_list = list_endpoint(module_id).is_some();
+            if has_list {
+                actions.push(
+                    div()
+                        .w(px(320.))
+                        .child(self.search.clone())
+                        .into_any_element(),
+                );
+                actions.push(
+                    button("refresh", "Actualiser", Kind::Secondary)
+                        .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _e, _w, cx| this.load(cx)),
-                        ),
-                    );
+                        )
+                        .into_any_element(),
+                );
             }
-            pane.child(bar).child(self.render_grid(cx))
+            page()
+                .child(header(&module_label, subtitle(module_id), actions))
+                .child(self.render_grid(cx))
         };
 
         div()

@@ -86,10 +86,10 @@ pub enum Kind {
 pub fn button(id: impl Into<ElementId>, label: impl IntoElement, kind: Kind) -> Stateful<Div> {
     let bg = match kind {
         Kind::Primary => c::accent(),
-        Kind::Secondary => c::secondary(),
+        Kind::Secondary => c::panel(),
         Kind::Danger => c::danger_bg(),
     };
-    div()
+    let mut d = div()
         .id(id)
         .min_h(px(40.))
         .px_4()
@@ -97,16 +97,43 @@ pub fn button(id: impl Into<ElementId>, label: impl IntoElement, kind: Kind) -> 
         .flex()
         .items_center()
         .justify_center()
-        .rounded_md()
+        .rounded_lg()
         .bg(rgb(bg))
         .text_color(if kind == Kind::Secondary {
             rgb(c::text())
         } else {
             rgb(0xffffff)
         })
-        .cursor_pointer()
-        .hover(|s| s.opacity(0.88))
-        .child(label)
+        .cursor_pointer();
+    if kind == Kind::Secondary {
+        d = d.border_1().border_color(rgb(c::border()));
+    } else {
+        d = d.shadow_xs();
+    }
+    d.hover(|s| s.opacity(0.88)).child(label)
+}
+
+/// Standard page header — title + subtitle on the left, actions on the right.
+/// Same layout on every screen so buttons always live in the same place.
+pub fn header(text: &str, sub: Option<&str>, actions: Vec<gpui::AnyElement>) -> Div {
+    let mut d = div()
+        .flex()
+        .items_end()
+        .justify_between()
+        .gap_4()
+        .flex_wrap()
+        .child(title(text, sub));
+    if !actions.is_empty() {
+        d = d.child(
+            div()
+                .flex()
+                .gap_3()
+                .flex_wrap()
+                .items_center()
+                .children(actions),
+        );
+    }
+    d
 }
 
 /// Label above a field + optional help line under it.
@@ -134,11 +161,12 @@ pub fn field(label: &str, hint: Option<&str>, input: impl IntoElement) -> Div {
 }
 
 pub fn title(text: &str, sub: Option<&str>) -> Div {
-    let mut d = div()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .child(div().text_2xl().child(text.to_string()));
+    let mut d = div().flex().flex_col().gap_1().child(
+        div()
+            .text_2xl()
+            .font_weight(gpui::FontWeight::BOLD)
+            .child(text.to_string()),
+    );
     if let Some(s) = sub {
         d = d.child(div().text_color(rgb(c::muted())).child(s.to_string()));
     }
@@ -162,11 +190,29 @@ pub fn card() -> Div {
         .flex()
         .flex_col()
         .gap_3()
-        .p_4()
-        .rounded_lg()
+        .p_5()
+        .rounded_xl()
         .bg(rgb(c::panel()))
         .border_1()
         .border_color(rgb(c::border()))
+        .shadow_sm()
+}
+
+/// Small colored pill for statuses ("Actif", "Certifiée"…).
+pub fn badge(text: &str, tone: Kind) -> Div {
+    let (bg, fg) = match tone {
+        Kind::Primary => (c::accent_dim(), c::accent()),
+        Kind::Secondary => (c::secondary(), c::muted()),
+        Kind::Danger => (0xfee2e2, 0xb91c1c),
+    };
+    div()
+        .px_3()
+        .py_1()
+        .rounded_full()
+        .bg(rgb(bg))
+        .text_sm()
+        .text_color(rgb(fg))
+        .child(text.to_string())
 }
 
 fn group(n: i128) -> String {

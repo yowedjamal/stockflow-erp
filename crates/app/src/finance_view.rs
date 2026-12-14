@@ -365,7 +365,7 @@ impl Render for FinanceView {
                     .bg(rgb(c::panel()))
                     .border_1()
                     .border_color(rgb(c::border()))
-                    .child(div().w(px(320.)).child(crate::ui::field(
+                    .child(div().flex_1().min_w(px(220.)).child(crate::ui::field(
                         "Nouvelle dépense",
                         None,
                         self.exp_label.clone(),
@@ -375,7 +375,12 @@ impl Render for FinanceView {
                         None,
                         self.exp_amount.clone(),
                     )))
-                    .child(div().w(px(220.)).child(self.charge_combo.clone()))
+                    .child(
+                        div()
+                            .w(px(220.))
+                            .flex_shrink_0()
+                            .child(self.charge_combo.clone()),
+                    )
                     .child(
                         button(
                             "exp-save",
