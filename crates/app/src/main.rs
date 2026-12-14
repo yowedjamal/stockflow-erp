@@ -4,6 +4,8 @@ use gpui::{
     WindowBounds, WindowOptions,
 };
 
+use gpui_component::Root;
+
 mod api;
 mod brand;
 mod combo;
@@ -38,8 +40,8 @@ struct AppView {
 }
 
 impl AppView {
-    fn new(cx: &mut Context<Self>) -> Self {
-        let login = cx.new(LoginView::new);
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let login = cx.new(|cx| LoginView::new(window, cx));
         let sub = cx.subscribe(&login, |this, _e, ev: &LoggedIn, cx| {
             this.enter_app(ev.session.clone(), cx);
         });
@@ -56,7 +58,12 @@ impl AppView {
         let sub = cx.subscribe(&shell, |this, _e, _l: &LoggedOut, cx| {
             this.shell = None;
             this.onboarding = None;
-            this.login = cx.new(LoginView::new);
+            // InputState needs a Window; fetch it from the app handle.
+            if let Some(wh) = cx.windows().first().copied() {
+                this.login = wh
+                    .update(cx, |_, window, cx| cx.new(|cx| LoginView::new(window, cx)))
+                    .unwrap_or_else(|_| this.login.clone());
+            }
             let sub = cx.subscribe(&this.login, |this, _e, ev: &LoggedIn, cx| {
                 this.enter_app(ev.session.clone(), cx);
             });
@@ -120,6 +127,7 @@ fn main() {
     Application::new()
         .with_assets(icons::Assets)
         .run(|cx: &mut App| {
+            gpui_component::init(cx);
             let bounds = Bounds::centered(None, Size::new(px(1100.), px(700.)), cx);
             cx.open_window(
                 WindowOptions {
@@ -130,7 +138,12 @@ fn main() {
                     }),
                     ..Default::default()
                 },
-                |_, cx| cx.new(AppView::new),
+                |window, cx| {
+                    cx.new(|cx| {
+                        let view: gpui::AnyView = cx.new(|cx| AppView::new(window, cx)).into();
+                        Root::new(view, window, cx)
+                    })
+                },
             )
             .unwrap();
             cx.activate(true);

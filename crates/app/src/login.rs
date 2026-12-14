@@ -1,12 +1,12 @@
 use gpui::{
     div, linear_color_stop, linear_gradient, px, rgb, AppContext, AsyncApp, Context, Entity,
-    EventEmitter, InteractiveElement, IntoElement, MouseButton, ParentElement, Render, Styled,
-    Subscription, WeakEntity, Window,
+    EventEmitter, Focusable, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
+    Styled, Subscription, WeakEntity, Window,
 };
+use gpui_component::input::{Input, InputEvent, InputState};
 
 use crate::api;
 use crate::brand;
-use crate::input::{Submit, TextInput};
 use crate::ui::{button, c, field, friendly_error, status_line, title, Kind};
 use best_domain::Session;
 
@@ -16,8 +16,8 @@ pub struct LoggedIn {
 }
 
 pub struct LoginView {
-    login_input: Entity<TextInput>,
-    password_input: Entity<TextInput>,
+    login_input: Entity<InputState>,
+    password_input: Entity<InputState>,
     status: String,
     busy: bool,
     focused_once: bool,
@@ -25,13 +25,23 @@ pub struct LoginView {
 }
 
 impl LoginView {
-    pub fn new(cx: &mut Context<Self>) -> Self {
-        let login_input = cx.new(|cx| TextInput::new("ex. caissier1", cx));
-        let password_input = cx.new(|cx| TextInput::new("Votre mot de passe", cx).masked(true));
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let login_input = cx.new(|cx| InputState::new(window, cx).placeholder("ex. caissier1"));
+        let password_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Votre mot de passe")
+                .masked(true)
+        });
         let subs = vec![
-            cx.subscribe(&login_input, |this, _e, _s: &Submit, cx| this.do_login(cx)),
-            cx.subscribe(&password_input, |this, _e, _s: &Submit, cx| {
-                this.do_login(cx)
+            cx.subscribe(&login_input, |this, _e, ev: &InputEvent, cx| {
+                if matches!(ev, InputEvent::PressEnter { .. }) {
+                    this.do_login(cx);
+                }
+            }),
+            cx.subscribe(&password_input, |this, _e, ev: &InputEvent, cx| {
+                if matches!(ev, InputEvent::PressEnter { .. }) {
+                    this.do_login(cx);
+                }
             }),
         ];
         LoginView {
@@ -48,9 +58,9 @@ impl LoginView {
         if self.busy {
             return;
         }
-        if self.login_input.read(cx).text.trim().is_empty()
-            || self.password_input.read(cx).text.is_empty()
-        {
+        let login = self.login_input.read(cx).value().to_string();
+        let password = self.password_input.read(cx).value().to_string();
+        if login.trim().is_empty() || password.is_empty() {
             self.status = "⚠ Remplissez l'identifiant et le mot de passe.".into();
             cx.notify();
             return;
@@ -58,8 +68,6 @@ impl LoginView {
         self.busy = true;
         self.status = String::new();
         cx.notify();
-        let login = self.login_input.read(cx).text.clone();
-        let password = self.password_input.read(cx).text.clone();
         cx.spawn(
             async move |this: WeakEntity<LoginView>, cx: &mut AsyncApp| {
                 let result = api::login(login, password).await;
@@ -87,7 +95,7 @@ impl Render for LoginView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.focused_once {
             self.focused_once = true;
-            window.focus(&self.login_input.read(cx).focus);
+            window.focus(&self.login_input.read(cx).focus_handle(cx));
         }
         let hero =
             div()
@@ -151,11 +159,15 @@ impl Render for LoginView {
                     .flex_col()
                     .gap_5()
                     .child(title("Bon retour", Some("Connectez-vous pour continuer")))
-                    .child(field("Identifiant", None, self.login_input.clone()))
+                    .child(field(
+                        "Identifiant",
+                        None,
+                        Input::new(&self.login_input).w_full(),
+                    ))
                     .child(field(
                         "Mot de passe",
                         Some("Appuyez sur Entrée pour vous connecter"),
-                        self.password_input.clone(),
+                        Input::new(&self.password_input).w_full(),
                     ))
                     .child(
                         button(
