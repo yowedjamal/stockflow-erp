@@ -29,6 +29,7 @@ pub struct FiscalView {
     emcf_status: String,
     emcf_detail: String,
     tests: Vec<(i64, String, String, String)>, // n°, type, status, code
+    journal: Vec<(String, String, String, String)>, // date, facture, statut, détail
     busy: bool,
 }
 
@@ -122,6 +123,7 @@ impl FiscalView {
             emcf_status: String::new(),
             emcf_detail: String::new(),
             tests: Vec::new(),
+            journal: Vec::new(),
             busy: false,
         };
         view.refresh_all(cx);
@@ -134,6 +136,7 @@ impl FiscalView {
             async move |this: WeakEntity<FiscalView>, cx: &mut AsyncApp| {
                 let settings = api.get("/fiscal/settings").await;
                 let tests = api.get("/fiscal/test-suite").await;
+                let journal = api.get("/fiscal/journal").await;
                 this.update(cx, |this, cx| {
                     if let Ok(s) = settings {
                         this.enabled = s["enabled"].as_bool().unwrap_or(false);
@@ -175,6 +178,28 @@ impl FiscalView {
                                                 .to_string(),
                                             r["status"].as_str().unwrap_or_default().to_string(),
                                             r["code_mecef_dgi"].as_str().unwrap_or("—").to_string(),
+                                        )
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                    }
+                    if let Ok(j) = journal {
+                        this.journal = j["journal"]
+                            .as_array()
+                            .map(|a| {
+                                a.iter()
+                                    .map(|r| {
+                                        let detail = r["error"]
+                                            .as_str()
+                                            .or_else(|| r["certificate_ref"].as_str())
+                                            .unwrap_or("—")
+                                            .to_string();
+                                        (
+                                            r["at"].as_str().unwrap_or_default().to_string(),
+                                            r["invoice"].as_str().unwrap_or("—").to_string(),
+                                            r["status"].as_str().unwrap_or_default().to_string(),
+                                            detail,
                                         )
                                     })
                                     .collect()
@@ -693,6 +718,53 @@ impl Render for FiscalView {
                 },
             ));
 
+        // ---- card 4 : journal des échanges ----
+        let mut journal_col = div().flex().flex_col().gap_1();
+        if self.journal.is_empty() {
+            journal_col = journal_col.child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(c::muted()))
+                    .child("Aucun échange avec la DGI pour l'instant."),
+            );
+        }
+        for (at, inv, st, detail) in &self.journal {
+            let (st_fr, color) = match st.as_str() {
+                "done" => ("Certifiée", rgb(c::ok())),
+                "failed" => ("Échec", rgb(c::danger())),
+                "cancelled" => ("Annulée", rgb(c::muted())),
+                "skipped" => ("Ignorée", rgb(c::muted())),
+                _ => ("En cours", rgb(c::muted())),
+            };
+            let detail_color = if st == "failed" {
+                c::danger()
+            } else {
+                c::muted()
+            };
+            journal_col = journal_col.child(
+                div()
+                    .flex()
+                    .gap_4()
+                    .child(div().w(px(140.)).child(at.clone()))
+                    .child(div().w(px(110.)).child(inv.clone()))
+                    .child(div().w(px(90.)).text_color(color).child(st_fr))
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_sm()
+                            .text_color(rgb(detail_color))
+                            .child(detail.clone()),
+                    ),
+            );
+        }
+        let card4 = card()
+            .child(step(
+                "4",
+                "Journal des échanges DGI",
+                "Chaque demande de certification : réussie, échouée ou annulée — avec la raison exacte.",
+            ))
+            .child(journal_col);
+
         let mut root = div()
             .id("fiscal-scroll")
             .size_full()
@@ -751,7 +823,7 @@ impl Render for FiscalView {
             .children(if self.embedded {
                 vec![]
             } else {
-                vec![card2, card3]
+                vec![card2, card3, card4]
             })
             .child(status_line(&self.status))
             .children((!self.status_detail.is_empty()).then(|| {

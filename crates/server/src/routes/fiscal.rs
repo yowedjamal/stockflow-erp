@@ -577,6 +577,57 @@ pub async fn cancel(pool: &SqlitePool, invoice_id: Uuid) -> Result<(), ApiError>
     Ok(())
 }
 
+// ---------- communication journal ----------
+
+/// GET /fiscal/journal — every exchange with the DGI, newest first. Each row
+/// carries the invoice number, the outcome, the MECeF elements when done,
+/// and the extracted error (errorDesc / transport) when it failed.
+pub async fn journal(
+    auth: AuthUser,
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    auth.require(Module::Fiscal, Permission::Read)?;
+    let rows = sqlx::query(
+        "SELECT fc.requested_at, fc.status, fc.emcf_uid, fc.certificate_ref,
+                fc.nim, fc.counters, fc.response_payload, fc.request_payload,
+                i.number AS invoice_number
+         FROM fiscal_certifications fc
+         LEFT JOIN invoices i ON i.id = fc.invoice_id
+         ORDER BY fc.requested_at DESC LIMIT 100",
+    )
+    .fetch_all(&state.pool)
+    .await
+    .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "db error"))?;
+    let items: Vec<_> = rows
+        .iter()
+        .map(|r| {
+            let resp = r
+                .get::<Option<&str>, _>("response_payload")
+                .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
+            let error = resp
+                .as_ref()
+                .and_then(|v| {
+                    v.get("errorDesc")
+                        .or_else(|| v.get("confirm_error"))
+                        .or_else(|| v.get("error"))
+                        .and_then(|d| d.as_str())
+                })
+                .map(String::from);
+            serde_json::json!({
+                "at": r.get::<&str, _>("requested_at"),
+                "invoice": r.get::<Option<&str>, _>("invoice_number"),
+                "status": r.get::<&str, _>("status"),
+                "emcf_uid": r.get::<Option<&str>, _>("emcf_uid"),
+                "certificate_ref": r.get::<Option<&str>, _>("certificate_ref"),
+                "nim": r.get::<Option<&str>, _>("nim"),
+                "counters": r.get::<Option<&str>, _>("counters"),
+                "error": error,
+            })
+        })
+        .collect();
+    Ok(Json(serde_json::json!({"journal": items})))
+}
+
 // ---------- status probe (replaces a junk test invoice) ----------
 
 /// GET /fiscal/status → proxies GET /api/info/status: validates the token and

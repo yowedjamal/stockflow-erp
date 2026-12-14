@@ -104,6 +104,7 @@ pub fn router() -> Router<Arc<AppState>> {
             get(fiscal::get_settings).put(fiscal::put_settings),
         )
         .route("/fiscal/status", get(fiscal::status))
+        .route("/fiscal/journal", get(fiscal::journal))
         .route(
             "/fiscal/test-suite",
             get(fiscal::test_suite_status).post(fiscal::run_test_suite),
