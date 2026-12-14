@@ -1,5 +1,11 @@
-/target
+﻿/target
 *.db
 *.db-journal
 *.db-wal
 *.db-shm
+
+# dev helpers et analyses locales — jamais publies
+/_analysis/
+/_*.ps1
+/_*.png
+/_*.txt

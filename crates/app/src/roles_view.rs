@@ -441,7 +441,9 @@ impl Render for RolesView {
                 }
                 grid = grid.child(row);
             }
-            pane = pane.child(grid).child(
+            pane = pane
+                .child(div().id("g-wrap").overflow_x_scroll().child(grid))
+                .child(
                 div()
                     .text_xs()
                     .text_color(rgb(c::muted()))
