@@ -3,6 +3,7 @@ use gpui::{
     MouseButton, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled,
     Subscription, WeakEntity, Window,
 };
+use gpui_component::table::{Table, TableState};
 use serde_json::{Map, Value};
 
 use crate::api::{self, Client, ModuleInfo};
@@ -11,14 +12,15 @@ use crate::doc_browser::DocBrowser;
 use crate::finance_view::FinanceView;
 use crate::fiscal_view::FiscalView;
 use crate::forms::{Cancelled, CreateForm, FormKind, Saved};
+use crate::grid::JsonTable;
 use crate::import_view::ImportView;
 use crate::input::{Changed, TextInput};
 use crate::invoice::{EditorDone, EditorKind, InvoiceEditor};
 use crate::purchases_view::PurchasesView;
 use crate::till_view::TillView;
 use crate::ui::{
-    button, c, cell_text, column_hidden, column_label, column_rank, column_width, friendly_error,
-    grid_col, header, status_line, title, Kind,
+    button, c, cell_text, column_hidden, column_rank, friendly_error, header, status_line, title,
+    Kind,
 };
 use crate::users_view::UsersView;
 use best_domain::{Module, ModuleGrant, Session};
@@ -72,6 +74,9 @@ pub struct ShellView {
     admin_tab: usize, // 0 = utilisateurs, 1 = import
     form: Option<Entity<CreateForm>>,
     search: Entity<TextInput>,
+    table: Option<Entity<TableState<JsonTable>>>,
+    grid_dirty: bool,
+    last_query: String,
     _subs: Vec<Subscription>,
 }
 
@@ -100,6 +105,9 @@ impl ShellView {
             admin_tab: 0,
             form: None,
             search,
+            table: None,
+            grid_dirty: true,
+            last_query: String::new(),
             _subs: vec![sub],
         };
         cx.spawn(
@@ -173,11 +181,13 @@ impl ShellView {
                                 .unwrap_or_default();
                             this.status = String::new();
                             this.rows = rows;
+                            this.grid_dirty = true;
                         }
                         Err(e) => {
                             this.status = friendly_error(&e);
                             this.rows.clear();
                             this.headers.clear();
+                            this.grid_dirty = true;
                         }
                     }
                     cx.notify();
@@ -238,7 +248,7 @@ impl ShellView {
         cx.notify();
     }
 
-    fn render_grid(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_grid(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut cols: Vec<&String> = self.headers.iter().filter(|h| !column_hidden(h)).collect();
         cols.sort_by_key(|h| column_rank(h));
         let q = self.search.read(cx).text.to_lowercase();
@@ -275,62 +285,45 @@ impl ShellView {
                 .child(status_line(&msg));
         }
 
-        let mut head = div().flex().bg(rgb(c::head())).px_3().py_2();
-        for h in &cols {
-            head = head.child(
-                grid_col(h)
-                    .text_sm()
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .text_color(rgb(c::muted()))
-                    .child(column_label(h)),
-            );
+        // Sync the table delegate only when data/query actually changed —
+        // the widget keeps its own sort/resize state across renders.
+        let keys: Vec<String> = cols.iter().map(|s| s.to_string()).collect();
+        if self.table.is_none() {
+            let t = cx.new(|cx| {
+                TableState::new(
+                    JsonTable::new(keys.clone(), "Rien à afficher.".into()),
+                    window,
+                    cx,
+                )
+            });
+            self.table = Some(t);
+            self.grid_dirty = true;
         }
-        let mut body = div()
-            .flex()
-            .flex_col()
-            .id("grid-body")
-            .overflow_y_scroll()
-            .flex_1();
-        for (i, row) in shown.iter().enumerate() {
-            let mut line = div()
-                .id(("gr", i))
-                .flex()
-                .px_3()
-                .py_2()
-                .bg(rgb(if i % 2 == 0 { c::row_a() } else { c::row_b() }))
-                .hover(|s| s.bg(rgb(c::accent_dim())));
-            for h in &cols {
-                line = line
-                    .child(grid_col(h).child(cell_text(h, row.get(*h).unwrap_or(&Value::Null))));
-            }
-            body = body.child(line);
+        let st = self.table.clone().unwrap();
+        let need_sync =
+            self.grid_dirty || self.last_query != q || st.read(cx).delegate().cols != keys;
+        if need_sync {
+            let rows: Vec<Map<String, Value>> = shown.iter().map(|r| (*r).clone()).collect();
+            st.update(cx, |t, cx| {
+                let d = t.delegate_mut();
+                d.set_cols(keys);
+                d.rows = rows;
+                d.empty_msg = "Aucun élément.".into();
+                t.refresh(cx);
+            });
+            self.grid_dirty = false;
+            self.last_query = q;
         }
-        let total_w: f32 = cols.iter().map(|h| column_width(h)).sum();
         div()
             .flex_1()
+            .min_h(px(0.))
             .flex()
             .flex_col()
             .overflow_hidden()
             .rounded_md()
             .border_1()
             .border_color(rgb(c::border()))
-            .child(
-                div()
-                    .id("grid-x")
-                    .flex_1()
-                    .min_h(px(0.))
-                    .overflow_x_scroll()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .h_full()
-                            .w_full()
-                            .min_w(px(total_w))
-                            .child(head)
-                            .child(body),
-                    ),
-            )
+            .child(Table::new(&st).stripe(true))
             .child(
                 div()
                     .px_3()
@@ -362,7 +355,7 @@ fn subtitle(module_id: &str) -> Option<&'static str> {
 }
 
 impl Render for ShellView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut sidebar = div()
             .w(px(250.))
             .h_full()
@@ -732,7 +725,7 @@ impl Render for ShellView {
             }
             page()
                 .child(header(&module_label, subtitle(module_id), actions))
-                .child(self.render_grid(cx))
+                .child(self.render_grid(window, cx))
         };
 
         div()

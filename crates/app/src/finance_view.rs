@@ -3,16 +3,16 @@
 
 use gpui::{
     div, px, rgb, AppContext, AsyncApp, Context, Entity, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, Render, StatefulInteractiveElement, Styled, WeakEntity, Window,
+    MouseButton, ParentElement, Render, Styled, WeakEntity, Window,
 };
+use gpui_component::table::{Table, TableState};
 use serde_json::{Map, Value};
 
 use crate::api::Client;
 use crate::combo::Combo;
+use crate::grid::JsonTable;
 use crate::input::TextInput;
-use crate::ui::{
-    button, c, cell_text, column_label, column_width, friendly_error, grid_col, status_line, Kind,
-};
+use crate::ui::{button, c, friendly_error, status_line, Kind};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Tab {
@@ -58,6 +58,8 @@ pub struct FinanceView {
     exp_amount: Entity<TextInput>,
     charge_combo: Entity<Combo>,
     charge_ids: Vec<String>,
+    table: Option<Entity<TableState<JsonTable>>>,
+    grid_dirty: bool,
     busy: bool,
 }
 
@@ -73,6 +75,8 @@ impl FinanceView {
             exp_amount: cx.new(|cx| TextInput::new("0", cx).numeric(true)),
             charge_combo,
             charge_ids: Vec::new(),
+            table: None,
+            grid_dirty: true,
             busy: false,
         };
         view.load(cx);
@@ -110,6 +114,7 @@ impl FinanceView {
                                 .filter_map(|x| x.as_object().cloned())
                                 .collect();
                             this.status = String::new();
+                            this.grid_dirty = true;
                         }
                         Err(e) => this.status = friendly_error(&e),
                     }
@@ -210,70 +215,34 @@ impl FinanceView {
         .detach();
     }
 
-    fn grid(&self, _cx: &Context<Self>) -> gpui::Div {
-        let ks = cols(self.tab);
-        let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
-
-        let mut head = div().flex().bg(rgb(c::head())).px_3().py_2();
-        for k in ks {
-            head = head.child(
-                grid_col(k)
-                    .text_sm()
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .text_color(rgb(c::muted()))
-                    .child(column_label(k)),
-            );
+    fn grid(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
+        let ks: Vec<String> = cols(self.tab).iter().map(|s| s.to_string()).collect();
+        if self.table.is_none() {
+            let t =
+                cx.new(|cx| TableState::new(JsonTable::new(ks.clone(), String::new()), window, cx));
+            self.table = Some(t);
+            self.grid_dirty = true;
         }
-
-        let mut body = div()
-            .flex()
-            .flex_col()
-            .id("fin-grid")
-            .overflow_y_scroll()
-            .flex_1()
-            .min_h(px(0.));
-        if self.rows.is_empty() {
-            body = body.child(
-                div().p_4().text_color(rgb(c::muted())).child(
-                    match self.tab {
-                        Tab::Payments => "Aucun encaissement pour le moment. Les règlements enregistrés sur les factures apparaîtront ici.",
-                        Tab::Due => "Aucune échéance en retard. Bonne nouvelle !",
-                        Tab::Expenses => "Aucune dépense enregistrée.",
-                    },
-                ),
-            );
-        }
-        for (i, row) in self.rows.iter().enumerate() {
-            let mut line = div().flex().px_3().py_2().bg(rgb(if i % 2 == 0 {
-                c::row_a()
-            } else {
-                c::row_b()
-            }));
-            let overdue = self.tab == Tab::Due
-                && row
-                    .get("due_date")
-                    .and_then(|v| v.as_str())
-                    .is_some_and(|d| d < today.as_str());
-            for k in ks {
-                let v = row.get(*k).unwrap_or(&Value::Null);
-                let mut cell = grid_col(k);
-                if overdue && *k == "due_date" {
-                    cell = cell.text_color(rgb(c::danger()));
-                }
-                line = line.child(cell.child(cell_text(k, v)));
+        let st = self.table.clone().unwrap();
+        if self.grid_dirty || st.read(cx).delegate().cols != ks {
+            let rows = self.rows.clone();
+            let empty = match self.tab {
+                Tab::Payments => "Aucun encaissement pour le moment. Les règlements enregistrés sur les factures apparaîtront ici.",
+                Tab::Due => "Aucune échéance en retard. Bonne nouvelle !",
+                Tab::Expenses => "Aucune dépense enregistrée.",
             }
-            if overdue {
-                line = line.child(
-                    div()
-                        .text_sm()
-                        .text_color(rgb(c::danger()))
-                        .child("En retard"),
-                );
-            }
-            body = body.child(line);
+            .to_string();
+            let overdue = self.tab == Tab::Due;
+            st.update(cx, |t, cx| {
+                let d = t.delegate_mut();
+                d.set_cols(ks);
+                d.rows = rows;
+                d.empty_msg = empty;
+                d.highlight_overdue = overdue;
+                t.refresh(cx);
+            });
+            self.grid_dirty = false;
         }
-
-        let total_w: f32 = ks.iter().map(|k| column_width(k)).sum();
         div()
             .flex_1()
             .min_h(px(0.))
@@ -283,23 +252,7 @@ impl FinanceView {
             .rounded_md()
             .border_1()
             .border_color(rgb(c::border()))
-            .child(
-                div()
-                    .id("fin-x")
-                    .flex_1()
-                    .min_h(px(0.))
-                    .overflow_x_scroll()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .h_full()
-                            .w_full()
-                            .min_w(px(total_w))
-                            .child(head)
-                            .child(body),
-                    ),
-            )
+            .child(Table::new(&st).stripe(true))
             .child(
                 div()
                     .px_3()
@@ -312,7 +265,7 @@ impl FinanceView {
 }
 
 impl Render for FinanceView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut tabs = div().flex().gap_2().items_center().flex_wrap();
         for (i, t) in Tab::ALL.iter().enumerate() {
             let active = *t == self.tab;
@@ -350,7 +303,7 @@ impl Render for FinanceView {
             .flex_col()
             .gap_4()
             .child(tabs)
-            .child(self.grid(cx))
+            .child(self.grid(window, cx))
             .child(status_line(&self.status));
 
         if self.tab == Tab::Expenses {

@@ -48,8 +48,8 @@ pub mod c {
     }
 
     macro_rules! palette {
-        ($($name:ident: $light:expr, $dark:expr;)*) => {
-            $(pub fn $name() -> u32 { if is_dark() { $dark } else { $light } })*
+        ($($(#[$attr:meta])? $name:ident: $light:expr, $dark:expr;)*) => {
+            $($(#[$attr])? pub fn $name() -> u32 { if is_dark() { $dark } else { $light } })*
         };
     }
 
@@ -58,7 +58,9 @@ pub mod c {
         panel:       0xffffff, 0x111a2b;
         row_a:       0xffffff, 0x0f1828;
         row_b:       0xf6f8fc, 0x0c1422;
+        #[allow(dead_code)]
         head:        0xe8edf7, 0x16223a;
+        #[allow(dead_code)]
         field:       0xffffff, 0x0f1a2e;
         border:      0xd3dbea, 0x24324d;
         text:        0x0f172a, 0xe8eefc;
@@ -414,37 +416,6 @@ pub fn column_width(key: &str) -> f32 {
         "mode_name" | "charge_name" | "role_name" | "display_name" => 170.,
         _ if is_money(key) => 140.,
         _ => 130.,
-    }
-}
-
-/// Text columns that stretch to fill free space instead of fixed px.
-pub fn column_flex(key: &str) -> bool {
-    matches!(
-        key,
-        "name"
-            | "label"
-            | "client_name"
-            | "supplier_name"
-            | "address"
-            | "email"
-            | "charge_name"
-            | "display_name"
-    )
-}
-
-/// Sized cell for one grid column: text columns flex, others keep fixed width.
-/// Money columns right-align. Caller adds `.child(cell_text(..))`.
-pub fn grid_col(key: &str) -> Div {
-    let d = div().pr_3().overflow_hidden();
-    let d = if column_flex(key) {
-        d.flex_1().min_w(px(140.))
-    } else {
-        d.w(px(column_width(key)))
-    };
-    if is_money(key) {
-        d.flex().justify_end().text_right()
-    } else {
-        d
     }
 }
 

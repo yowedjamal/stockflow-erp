@@ -14,6 +14,7 @@ mod doc_browser;
 mod finance_view;
 mod fiscal_view;
 mod forms;
+mod grid;
 mod icons;
 mod import_view;
 mod input;
