@@ -8,16 +8,19 @@ use serde_json::{Map, Value};
 use crate::api::{self, Client, ModuleInfo};
 use crate::dashboard_view::{DashboardView, Go, Shortcut};
 use crate::doc_browser::DocBrowser;
+use crate::finance_view::FinanceView;
 use crate::fiscal_view::FiscalView;
 use crate::forms::{Cancelled, CreateForm, FormKind, Saved};
 use crate::import_view::ImportView;
 use crate::input::{Changed, TextInput};
 use crate::invoice::{EditorDone, EditorKind, InvoiceEditor};
+use crate::purchases_view::PurchasesView;
 use crate::till_view::TillView;
 use crate::ui::{
     button, c, cell_text, column_hidden, column_label, column_rank, column_width, friendly_error,
     status_line, title, Kind,
 };
+use crate::users_view::UsersView;
 use best_domain::{Module, ModuleGrant, Session};
 
 /// List endpoint per module — first slice of each module's list view.
@@ -27,7 +30,6 @@ fn list_endpoint(module_id: &str) -> Option<&'static str> {
         "tiers" => "/clients",
         "sales" => "/invoices",
         "pos" => "/tills",
-        "payments" => "/installments/due",
         "stock" => "/stock/levels",
         "reports" => "/reports/sales-journal",
         _ => return None,
@@ -64,6 +66,10 @@ pub struct ShellView {
     till: Option<Entity<TillView>>,
     docs: Option<Entity<DocBrowser>>,
     dashboard: Option<Entity<DashboardView>>,
+    purchases: Option<Entity<PurchasesView>>,
+    finance: Option<Entity<FinanceView>>,
+    users: Option<Entity<UsersView>>,
+    admin_tab: usize, // 0 = utilisateurs, 1 = import
     form: Option<Entity<CreateForm>>,
     search: Entity<TextInput>,
     _subs: Vec<Subscription>,
@@ -88,6 +94,10 @@ impl ShellView {
             till: None,
             docs: None,
             dashboard: None,
+            purchases: None,
+            finance: None,
+            users: None,
+            admin_tab: 0,
             form: None,
             search,
             _subs: vec![sub],
@@ -186,6 +196,9 @@ impl ShellView {
         self.till = None;
         self.docs = None;
         self.dashboard = None;
+        self.purchases = None;
+        self.finance = None;
+        self.users = None;
         self.form = None;
         self.load(cx);
         cx.notify();
@@ -198,6 +211,7 @@ impl ShellView {
             if ev.saved {
                 this.docs = None; // refresh the document browser on next render
                 this.dashboard = None;
+                this.purchases = None;
             }
             cx.notify();
         });
@@ -266,6 +280,8 @@ impl ShellView {
             head = head.child(
                 div()
                     .w(px(column_width(h)))
+                    .pr_3()
+                    .overflow_hidden()
                     .text_sm()
                     .text_color(rgb(c::muted()))
                     .child(column_label(h)),
@@ -322,11 +338,13 @@ fn subtitle(module_id: &str) -> Option<&'static str> {
         "tiers" => "Vos clients et fournisseurs",
         "sales" => "Devis, commandes, livraisons et factures",
         "pos" => "Ouvrir et fermer la caisse",
-        "payments" => "Échéances et règlements à suivre",
+        "payments" => "Encaissements, échéances et dépenses",
         "stock" => "Quantités disponibles en stock",
+        "purchasing" => "Commandes fournisseurs et réceptions",
+        "finance" => "Encaissements, échéances et dépenses",
         "reports" => "Journal des ventes",
         "fiscal" => "Certification des factures auprès de la DGI",
-        "admin" => "Importer vos données depuis une autre application",
+        "admin" => "Utilisateurs et import de données",
         _ => return None,
     })
 }
@@ -457,7 +475,7 @@ impl Render for ShellView {
             .modules
             .get(self.selected)
             .map(|m| m.label.clone())
-            .unwrap_or_else(|| "best-erp".into());
+            .unwrap_or_else(|| crate::brand::APP_NAME.into());
         let module_id = self
             .modules
             .get(self.selected)
@@ -470,11 +488,20 @@ impl Render for ShellView {
         if self.import.is_none() && module_id == "admin" {
             self.import = Some(cx.new(|cx| ImportView::new(self.client.clone(), cx)));
         }
+        if self.users.is_none() && module_id == "admin" {
+            self.users = Some(cx.new(|cx| UsersView::new(self.client.clone(), cx)));
+        }
         if self.till.is_none() && module_id == "pos" {
             self.till = Some(cx.new(|cx| TillView::new(self.client.clone(), cx)));
         }
         if self.docs.is_none() && module_id == "sales" {
             self.docs = Some(cx.new(|cx| DocBrowser::new(self.client.clone(), cx)));
+        }
+        if self.purchases.is_none() && module_id == "purchasing" {
+            self.purchases = Some(cx.new(|cx| PurchasesView::new(self.client.clone(), cx)));
+        }
+        if self.finance.is_none() && (module_id == "finance" || module_id == "payments") {
+            self.finance = Some(cx.new(|cx| FinanceView::new(self.client.clone(), cx)));
         }
         if self.dashboard.is_none() && module_id == "home" {
             let name = self.session.user.display_name.clone();
@@ -526,8 +553,61 @@ impl Render for ShellView {
             page().child(f.clone())
         } else if let Some(t) = &self.till {
             page().child(t.clone())
-        } else if let Some(im) = &self.import {
-            page().child(im.clone())
+        } else if module_id == "admin" {
+            page()
+                .child(title(&module_label, subtitle(module_id)))
+                .child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(
+                            button(
+                                "atab-users",
+                                "Utilisateurs",
+                                if self.admin_tab == 0 {
+                                    Kind::Primary
+                                } else {
+                                    Kind::Secondary
+                                },
+                            )
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _e, _w, cx| {
+                                    this.admin_tab = 0;
+                                    cx.notify();
+                                }),
+                            ),
+                        )
+                        .child(
+                            button(
+                                "atab-import",
+                                "Importer mes données",
+                                if self.admin_tab == 1 {
+                                    Kind::Primary
+                                } else {
+                                    Kind::Secondary
+                                },
+                            )
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _e, _w, cx| {
+                                    this.admin_tab = 1;
+                                    cx.notify();
+                                }),
+                            ),
+                        ),
+                )
+                .child(scroll("admin-scroll").child(if self.admin_tab == 1 {
+                    self.import
+                        .clone()
+                        .map(|e| e.into_any_element())
+                        .unwrap_or_else(|| div().into_any_element())
+                } else {
+                    self.users
+                        .clone()
+                        .map(|e| e.into_any_element())
+                        .unwrap_or_else(|| div().into_any_element())
+                }))
         } else if let Some(d) = &self.docs {
             page()
                 .child(title(&module_label, subtitle(module_id)))
@@ -554,6 +634,47 @@ impl Render for ShellView {
                         ),
                 )
                 .child(d.clone())
+        } else if let Some(p) = &self.purchases {
+            page()
+                .child(title(&module_label, subtitle(module_id)))
+                .child(
+                    div()
+                        .flex()
+                        .gap_3()
+                        .child(
+                            button("new-po", "+ Commande fournisseur", Kind::Primary)
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, _e, _w, cx| {
+                                        this.open_editor(EditorKind::PurchaseOrder, cx);
+                                    }),
+                                ),
+                        )
+                        .child(
+                            button("new-supplier", "+ Nouveau fournisseur", Kind::Secondary)
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, _e, _w, cx| {
+                                        this.open_form(FormKind::Supplier, cx);
+                                    }),
+                                ),
+                        )
+                        .child(
+                            button("po-refresh", "Actualiser", Kind::Secondary).on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _e, _w, cx| {
+                                    if let Some(p) = &this.purchases {
+                                        p.update(cx, |p, cx| p.load(cx));
+                                    }
+                                }),
+                            ),
+                        ),
+                )
+                .child(p.clone())
+        } else if let Some(f) = &self.finance {
+            page()
+                .child(title(&module_label, subtitle(module_id)))
+                .child(f.clone())
         } else {
             let pane = page().child(title(&module_label, subtitle(module_id)));
             let form_kind = match module_id {

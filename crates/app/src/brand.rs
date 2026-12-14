@@ -1,58 +1,75 @@
 //! Brand identity: the single place to rename the product and draw its mark.
-//! The mark is built from plain rectangles (three rising bars = growth), so
-//! it needs no image asset and stays sharp at any size.
+//! The mark is a stylized cowrie shell (cauris) — the historical West-African
+//! currency — drawn from plain rounded divs, so it needs no image asset and
+//! stays sharp at any size.
 
 use gpui::{div, px, rgb, Div, ParentElement, Styled};
 
-pub const APP_NAME: &str = "best-erp";
-pub const TAGLINE: &str = "Gérez votre commerce simplement";
+pub const APP_NAME: &str = "StockFlow";
+pub const TAGLINE: &str = "Votre commerce, simplement";
 
-/// Rounded-square logo mark, `size` pixels wide.
-pub fn mark(size: f32) -> Div {
-    let bar = |h: f32| {
-        div()
-            .w(px(size * 0.17))
-            .h(px(size * h))
-            .rounded(px(size * 0.05))
-            .bg(gpui::white())
-    };
+const BLUE: u32 = 0x2563eb;
+
+/// Cowrie on a `bg` tile: a horizontal shell ellipse with the central slit
+/// in the tile color showing through.
+fn cauris(size: f32, shell: u32, slit: u32, tile: u32) -> Div {
     div()
         .w(px(size))
         .h(px(size))
         .flex_shrink_0()
         .rounded(px(size * 0.26))
-        .bg(rgb(0x2563eb))
+        .bg(rgb(tile))
         .flex()
-        .items_end()
+        .items_center()
         .justify_center()
-        .gap(px(size * 0.07))
-        .pb(px(size * 0.22))
-        .child(bar(0.26))
-        .child(bar(0.42))
-        .child(bar(0.58))
+        .child(
+            // shell body
+            div()
+                .w(px(size * 0.74))
+                .h(px(size * 0.52))
+                .rounded(px(size * 0.26))
+                .bg(rgb(shell))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    // the slit, slightly tapering illusion via two stacked bars
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(px(size * 0.015))
+                        .child(
+                            div()
+                                .w(px(size * 0.05))
+                                .h(px(size * 0.16))
+                                .rounded(px(size * 0.025))
+                                .bg(rgb(slit)),
+                        )
+                        .child(
+                            div()
+                                .w(px(size * 0.075))
+                                .h(px(size * 0.14))
+                                .rounded(px(size * 0.037))
+                                .bg(rgb(slit)),
+                        )
+                        .child(
+                            div()
+                                .w(px(size * 0.05))
+                                .h(px(size * 0.16))
+                                .rounded(px(size * 0.025))
+                                .bg(rgb(slit)),
+                        ),
+                ),
+        )
 }
 
-/// Inverted mark (white tile, blue bars) for use on the blue brand gradient.
+/// Cowrie logo mark (white shell on blue tile), `size` pixels wide.
+pub fn mark(size: f32) -> Div {
+    cauris(size, 0xffffff, BLUE, BLUE)
+}
+
+/// Inverted mark for use on the blue brand gradient panel.
 pub fn mark_inverse(size: f32) -> Div {
-    let bar = |h: f32| {
-        div()
-            .w(px(size * 0.17))
-            .h(px(size * h))
-            .rounded(px(size * 0.05))
-            .bg(rgb(0x2563eb))
-    };
-    div()
-        .w(px(size))
-        .h(px(size))
-        .flex_shrink_0()
-        .rounded(px(size * 0.26))
-        .bg(gpui::white())
-        .flex()
-        .items_end()
-        .justify_center()
-        .gap(px(size * 0.07))
-        .pb(px(size * 0.22))
-        .child(bar(0.26))
-        .child(bar(0.42))
-        .child(bar(0.58))
+    cauris(size, BLUE, 0xffffff, 0xffffff)
 }

@@ -45,6 +45,7 @@ struct LineRow {
 pub enum EditorKind {
     Invoice,
     Quote,
+    PurchaseOrder,
 }
 
 pub struct InvoiceEditor {
@@ -70,7 +71,16 @@ fn parse_decimal(s: &str) -> Decimal {
 
 impl InvoiceEditor {
     pub fn of_kind(kind: EditorKind, client: Client, cx: &mut Context<Self>) -> Self {
-        let client_combo = cx.new(|cx| Combo::new("Choisir le client…", cx));
+        let client_combo = cx.new(|cx| {
+            Combo::new(
+                if kind == EditorKind::PurchaseOrder {
+                    "Choisir le fournisseur…"
+                } else {
+                    "Choisir le client…"
+                },
+                cx,
+            )
+        });
         let mut view = InvoiceEditor {
             kind,
             client_api: client,
@@ -87,7 +97,12 @@ impl InvoiceEditor {
         let api = view.client_api.clone();
         cx.spawn(
             async move |this: WeakEntity<InvoiceEditor>, cx: &mut AsyncApp| {
-                let clients = api.get("/clients").await;
+                let parties_path = if kind == EditorKind::PurchaseOrder {
+                    "/suppliers"
+                } else {
+                    "/clients"
+                };
+                let clients = api.get(parties_path).await;
                 let products = api.get("/products").await;
                 this.update(cx, |this, cx| {
                     let mut err = None;
@@ -117,7 +132,11 @@ impl InvoiceEditor {
                                 .iter()
                                 .filter_map(|p| {
                                     let price: Decimal = p
-                                        .get("sale_price")
+                                        .get(if kind == EditorKind::PurchaseOrder {
+                                            "purchase_price"
+                                        } else {
+                                            "sale_price"
+                                        })
                                         .and_then(|s| s.as_str())
                                         .unwrap_or("0")
                                         .parse()
@@ -154,8 +173,13 @@ impl InvoiceEditor {
                     this.status = match err {
                         Some(e) => e,
                         None if this.clients.is_empty() => {
-                            "⚠ Aucun client enregistré. Créez d'abord un client (menu Tiers)."
-                                .into()
+                            if kind == EditorKind::PurchaseOrder {
+                                "⚠ Aucun fournisseur enregistré. Ajoutez-en un avec « + Nouveau fournisseur »."
+                                    .into()
+                            } else {
+                                "⚠ Aucun client enregistré. Créez d'abord un client (menu Tiers)."
+                                    .into()
+                            }
                         }
                         None if this.products.is_empty() => {
                             "⚠ Aucun produit enregistré. Créez d'abord un produit (menu Catalogue)."
@@ -239,7 +263,11 @@ impl InvoiceEditor {
             .selected()
             .and_then(|i| self.clients.get(i))
         else {
-            self.status = "⚠ Choisissez d'abord le client en haut de la page.".into();
+            self.status = if self.kind == EditorKind::PurchaseOrder {
+                "⚠ Choisissez d'abord le fournisseur en haut de la page.".into()
+            } else {
+                "⚠ Choisissez d'abord le client en haut de la page.".into()
+            };
             cx.notify();
             return;
         };
@@ -309,6 +337,23 @@ impl InvoiceEditor {
                         json!({ "client_id": client_id, "date": date, "lines": lines }),
                         "Devis",
                     ),
+                    EditorKind::PurchaseOrder => (
+                        "/purchase-orders",
+                        json!({
+                            "supplier_id": client_id,
+                            "date": date,
+                            "lines": lines
+                                .iter()
+                                .map(|l| json!({
+                                    "product_id": l["product_id"],
+                                    "label": l["label"],
+                                    "quantity": l["quantity"],
+                                    "unit_cost": l["unit_price"],
+                                }))
+                                .collect::<Vec<_>>(),
+                        }),
+                        "Commande fournisseur",
+                    ),
                 };
                 let result = api.post(path, body).await;
                 this.update(cx, |this, cx| {
@@ -353,6 +398,7 @@ impl Render for InvoiceEditor {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (totals, per_line) = self.totals(cx);
         let is_invoice = self.kind == EditorKind::Invoice;
+        let is_po = self.kind == EditorKind::PurchaseOrder;
 
         let mut head = div()
             .flex()
@@ -363,7 +409,11 @@ impl Render for InvoiceEditor {
         head = head
             .child(div().w(px(340.)).child("Produit"))
             .child(div().w(px(80.)).child("Quantité"))
-            .child(div().w(px(130.)).child("Prix HT (FCFA)"))
+            .child(div().w(px(130.)).child(if is_po {
+                "Prix d'achat (FCFA)"
+            } else {
+                "Prix HT (FCFA)"
+            }))
             .child(div().w(px(130.)).child("Remise (FCFA)"))
             .child(div().w(px(130.)).child("Taxe"))
             .child(div().w(px(130.)).child("Total ligne"));
@@ -421,17 +471,22 @@ impl Render for InvoiceEditor {
         let heading = match self.kind {
             EditorKind::Invoice => "Nouvelle facture",
             EditorKind::Quote => "Nouveau devis",
+            EditorKind::PurchaseOrder => "Nouvelle commande fournisseur",
         };
 
         let mut top = div()
             .flex()
             .gap_6()
             .items_end()
-            .child(
-                div()
-                    .w(px(420.))
-                    .child(field("Client", None, self.client_combo.clone())),
-            );
+            .child(div().w(px(420.)).child(field(
+                if self.kind == EditorKind::PurchaseOrder {
+                    "Fournisseur"
+                } else {
+                    "Client"
+                },
+                None,
+                self.client_combo.clone(),
+            )));
         if is_invoice {
             top = top.child(field(
                 "AIB (acompte sur impôt, 1 %)",
@@ -466,7 +521,11 @@ impl Render for InvoiceEditor {
             .gap_4()
             .child(title(
                 heading,
-                Some("1. Choisissez le client  ·  2. Ajoutez les produits  ·  3. Enregistrez"),
+                Some(if is_po {
+                    "1. Choisissez le fournisseur  ·  2. Ajoutez les produits  ·  3. Enregistrez"
+                } else {
+                    "1. Choisissez le client  ·  2. Ajoutez les produits  ·  3. Enregistrez"
+                }),
             ))
             .child(top)
             .child(head)

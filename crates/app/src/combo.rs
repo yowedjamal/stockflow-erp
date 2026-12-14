@@ -59,6 +59,12 @@ impl Combo {
         self.selected
     }
 
+    /// Preselect an item without emitting (e.g. editing an existing record).
+    pub fn set_selected(&mut self, i: Option<usize>, cx: &mut Context<Self>) {
+        self.selected = i.filter(|&i| i < self.items.len());
+        cx.notify();
+    }
+
     fn matches(&self, cx: &Context<Self>) -> Vec<usize> {
         let q = self.filter.read(cx).text.to_lowercase();
         let words: Vec<&str> = q.split_whitespace().collect();

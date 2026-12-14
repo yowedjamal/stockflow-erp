@@ -1,4 +1,4 @@
-# best-erp
+# StockFlow
 
 Modern, modular rebuild of **Prun-Stock** (WinDev/HFSQL stock & invoicing ERP
 used by BARNA INT'L AFRICA SARL, Cotonou, Benin).
@@ -40,11 +40,12 @@ used by BARNA INT'L AFRICA SARL, Cotonou, Benin).
 
 ## Roadmap (order mirroring the legacy feature map)
 
-1. socle (auth/RBAC/params) + catalogue + tiers — **done (vertical slice)**
-2. ventes: devis → commande → livraison → facture → avoir, payment status
-3. fiscalité: MECeF certification transport behind `fiscal_certifications`
-4. stock complet: réceptions, sorties, inventaire, journal
-5. caisse: sessions, fond de caisse, clôture, tickets
-6. finances: dépenses, charges, bordereaux, échéanciers, versements
-7. états: report engine + the ~95 legacy report set
-8. migration: HTTP sink + per-entity field mapping UI
+1. socle (auth/RBAC/rôles, utilisateurs) + catalogue + tiers — **done**
+2. ventes: devis → commande → livraison → facture → avoir, encaissements — **done**
+3. fiscalité: transport e-MCeF deux phases, suite des 20 tests DGI, auto-déclaration — **done**
+4. stock complet: réceptions, sorties, inventaire, journal — **partiel**
+5. caisse: sessions, fond de caisse, clôture — **done** (tickets à imprimer)
+6. finances: paiements, dépenses, échéances — **done**
+7. achats: commandes fournisseurs, réceptions → entrée stock — **done**
+8. états: report engine + the ~95 legacy report set — **à faire**
+9. migration: assistant d'import (Prun-Stock/HFSQL, CSV) — **done v1**

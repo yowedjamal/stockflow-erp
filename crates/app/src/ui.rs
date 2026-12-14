@@ -23,7 +23,7 @@ pub mod c {
         let base = std::env::var_os("APPDATA")?;
         Some(
             std::path::Path::new(&base)
-                .join("best-erp")
+                .join("stockflow")
                 .join("theme.txt"),
         )
     }
@@ -269,6 +269,16 @@ pub fn column_label(key: &str) -> String {
         "amount" => "Montant",
         "balance" => "Solde",
         "client_name" => "Client",
+        "supplier_name" => "Fournisseur",
+        "invoice_number" => "Facture",
+        "mode_name" => "Moyen de paiement",
+        "charge_name" => "Nature",
+        "role_name" => "Rôle",
+        "login" => "Identifiant",
+        "display_name" => "Nom affiché",
+        "unit_cost" => "Prix d'achat",
+        "paid_at" => "Payée le",
+        "total" => "Total",
         "quantity" => "Quantité",
         "stock" => "Stock",
         "opened_at" => "Ouverture",
@@ -302,15 +312,19 @@ pub fn column_hidden(key: &str) -> bool {
 }
 
 pub fn column_rank(key: &str) -> usize {
-    const ORDER: [&str; 12] = [
+    const ORDER: [&str; 16] = [
         "number",
         "reference",
         "date",
+        "due_date",
         "name",
         "label",
         "client_name",
+        "supplier_name",
+        "invoice_number",
         "kind",
         "status",
+        "mode_name",
         "total_ttc",
         "net_a_payer",
         "sale_price",
@@ -340,6 +354,7 @@ pub fn column_width(key: &str) -> f32 {
     match key {
         "name" | "label" | "client_name" | "address" | "email" => 240.,
         "number" | "reference" | "ifu" | "phone" => 150.,
+        "mode_name" | "charge_name" | "role_name" | "display_name" => 170.,
         _ if is_money(key) => 140.,
         _ => 130.,
     }
@@ -350,11 +365,19 @@ fn status_fr(s: &str) -> Option<&'static str> {
         "draft" => "Brouillon",
         "normalized" => "Certifiée",
         "voided" => "Annulée",
+        "cancelled" => "Annulée",
         "open" => "Ouverte",
         "closed" => "Fermée",
         "paid" => "Payée",
+        "partially_paid" => "Partiellement payée",
+        "received" => "Réceptionnée",
+        "delivered" => "Livrée",
+        "invoiced" => "Facturée",
         "pending" => "En attente",
-        "confirmed" => "Confirmé",
+        "confirmed" => "Confirmée",
+        "done" => "Réussi",
+        "failed" => "Échec",
+        "running" => "En cours",
         "private" => "Privé",
         "public" => "Public",
         "supplier" => "Fournisseur",

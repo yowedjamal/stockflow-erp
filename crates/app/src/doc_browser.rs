@@ -10,10 +10,11 @@ use gpui::{
 use serde_json::{Map, Value};
 
 use crate::api::Client;
+use crate::combo::Combo;
 use crate::input::TextInput;
 use crate::ui::{
-    button, c, cell_text, column_hidden, column_label, column_rank, friendly_error, status_line,
-    Kind,
+    button, c, cell_text, column_hidden, column_label, column_rank, field, friendly_error,
+    status_line, Kind,
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -48,6 +49,7 @@ impl Tab {
 #[derive(Clone, Copy)]
 enum Action {
     Normalize,
+    Pay,
     CreditNote,
     Void,
     ToOrder,
@@ -60,6 +62,7 @@ impl Action {
     fn label(&self) -> &'static str {
         match self {
             Action::Normalize => "Certifier auprès de la DGI",
+            Action::Pay => "Encaisser un règlement",
             Action::CreditNote => "Faire un avoir (corriger)",
             Action::Void => "Annuler le document",
             Action::ToOrder => "→ Commande",
@@ -71,6 +74,7 @@ impl Action {
     fn path(&self, id: &str) -> String {
         match self {
             Action::Normalize => format!("/invoices/{id}/normalize"),
+            Action::Pay => format!("/invoices/{id}/payments"),
             Action::CreditNote => format!("/invoices/{id}/credit-note"),
             Action::Void => format!("/delivery-notes/{id}/void"), // per-doc below
             Action::ToOrder => format!("/quotes/{id}/to-order"),
@@ -89,6 +93,10 @@ pub struct DocBrowser {
     detail_lines: Vec<Map<String, Value>>,
     void_reason: Entity<TextInput>,
     confirm_void: bool,
+    pay_open: bool,
+    pay_amount: Entity<TextInput>,
+    pay_mode: Entity<Combo>,
+    pay_modes: Vec<(String, String)>, // (id, name)
     status: String,
 }
 
@@ -102,10 +110,105 @@ impl DocBrowser {
             detail_lines: Vec::new(),
             void_reason: cx.new(|cx| TextInput::new("ex. erreur de saisie", cx)),
             confirm_void: false,
+            pay_open: false,
+            pay_amount: cx.new(|cx| TextInput::new("Montant reçu (FCFA)", cx).numeric(true)),
+            pay_mode: cx.new(|cx| Combo::new("Moyen de paiement…", cx)),
+            pay_modes: Vec::new(),
             status: String::new(),
         };
         view.load(cx);
+        view.load_modes(cx);
         view
+    }
+
+    fn load_modes(&self, cx: &mut Context<Self>) {
+        let api = self.client.clone();
+        cx.spawn(
+            async move |this: WeakEntity<DocBrowser>, cx: &mut AsyncApp| {
+                if let Ok(v) = api.get("/payment-modes").await {
+                    this.update(cx, |this, cx| {
+                        let arr = v.as_array().cloned().unwrap_or_default();
+                        this.pay_modes = arr
+                            .iter()
+                            .filter_map(|m| {
+                                Some((
+                                    m["id"].as_str()?.to_string(),
+                                    m["name"].as_str()?.to_string(),
+                                ))
+                            })
+                            .collect();
+                        let labels: Vec<String> =
+                            this.pay_modes.iter().map(|(_, n)| n.clone()).collect();
+                        this.pay_mode.update(cx, |c, cx| c.set_items(labels, cx));
+                        cx.notify();
+                    })
+                    .ok();
+                }
+            },
+        )
+        .detach();
+    }
+
+    fn submit_payment(&mut self, cx: &mut Context<Self>) {
+        let Some((id, _)) = &self.detail else { return };
+        let amount: f64 = self
+            .pay_amount
+            .read(cx)
+            .text
+            .trim()
+            .replace(',', ".")
+            .parse()
+            .unwrap_or_default();
+        if amount <= 0.0 {
+            self.status = "⚠ Indiquez le montant reçu.".into();
+            cx.notify();
+            return;
+        }
+        let Some(mode) = self
+            .pay_mode
+            .read(cx)
+            .selected()
+            .and_then(|i| self.pay_modes.get(i))
+        else {
+            self.status = "⚠ Choisissez le moyen de paiement (espèces, Mobile Money…).".into();
+            cx.notify();
+            return;
+        };
+        let mode_id = mode.0.clone();
+        let inv_id = id.clone();
+        let api = self.client.clone();
+        let date = chrono::Utc::now().format("%Y-%m-%d").to_string();
+        self.status = "Enregistrement du règlement…".into();
+        cx.notify();
+        cx.spawn(
+            async move |this: WeakEntity<DocBrowser>, cx: &mut AsyncApp| {
+                let r = api
+                    .post(
+                        &format!("/invoices/{inv_id}/payments"),
+                        serde_json::json!({
+                            "mode_id": mode_id, "amount": amount, "date": date,
+                        }),
+                    )
+                    .await;
+                this.update(cx, |this, cx| {
+                    match r {
+                        Ok(v) => {
+                            this.status = format!(
+                                "✓ Règlement {} enregistré.",
+                                v["number"].as_str().unwrap_or("")
+                            );
+                            this.pay_open = false;
+                            this.pay_amount.update(cx, |i, cx| i.set_text("", cx));
+                            this.load(cx);
+                        }
+                        Err(e) => this.status = friendly_error(&e),
+                    }
+                    cx.notify();
+                })
+                .ok();
+            },
+        )
+        .detach();
     }
 
     fn load(&self, cx: &mut Context<Self>) {
@@ -169,6 +272,12 @@ impl DocBrowser {
 
     fn act(&mut self, action: Action, cx: &mut Context<Self>) {
         let Some((id, _)) = &self.detail else { return };
+        if matches!(action, Action::Pay) {
+            self.pay_open = !self.pay_open;
+            self.confirm_void = false;
+            cx.notify();
+            return;
+        }
         if matches!(action, Action::Void) {
             if !self.confirm_void {
                 self.confirm_void = true;
@@ -233,8 +342,15 @@ impl DocBrowser {
             return Vec::new();
         }
         match self.tab {
-            Tab::Invoices if st == "normalized" => vec![Action::CreditNote, Action::Void],
-            Tab::Invoices => vec![Action::Normalize, Action::CreditNote, Action::Void],
+            Tab::Invoices if st == "normalized" => {
+                vec![Action::Pay, Action::CreditNote, Action::Void]
+            }
+            Tab::Invoices => vec![
+                Action::Normalize,
+                Action::Pay,
+                Action::CreditNote,
+                Action::Void,
+            ],
             Tab::Quotes => vec![Action::ToOrder],
             Tab::Orders => vec![Action::ToDelivery, Action::ToInvoice],
             Tab::Deliveries => vec![Action::Delivered, Action::Void],
@@ -264,6 +380,7 @@ impl Render for DocBrowser {
                         this.tab = *t;
                         this.detail = None;
                         this.confirm_void = false;
+                        this.pay_open = false;
                         this.status = String::new();
                         this.load(cx);
                         cx.notify();
@@ -402,6 +519,36 @@ impl Render for DocBrowser {
                 );
             }
             detail_pane = detail_pane.child(actions);
+            if self.pay_open {
+                detail_pane = detail_pane.child(
+                    div()
+                        .flex()
+                        .gap_3()
+                        .items_end()
+                        .p_3()
+                        .rounded_md()
+                        .bg(rgb(c::panel()))
+                        .border_1()
+                        .border_color(rgb(c::border()))
+                        .child(div().w(px(180.)).child(field(
+                            "Montant reçu (FCFA)",
+                            None,
+                            self.pay_amount.clone(),
+                        )))
+                        .child(div().w(px(220.)).child(field(
+                            "Moyen de paiement",
+                            None,
+                            self.pay_mode.clone(),
+                        )))
+                        .child(
+                            button("pay-submit", "Valider l'encaissement", Kind::Primary)
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, _e, _w, cx| this.submit_payment(cx)),
+                                ),
+                        ),
+                );
+            }
             if self.confirm_void {
                 detail_pane = detail_pane.child(div().w(px(360.)).child(crate::ui::field(
                     "Motif de l'annulation *",

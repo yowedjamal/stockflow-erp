@@ -2,16 +2,19 @@ mod clients;
 mod company;
 mod dashboard;
 mod deliveries;
+mod finance;
 mod fiscal;
 mod import;
 mod invoices;
 mod meta;
 mod orders;
 mod products;
+mod purchases;
 mod quotes;
 mod reports;
 mod shared;
 mod stock;
+mod suppliers;
 mod tills;
 mod users;
 
@@ -36,6 +39,22 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/products/{id}", get(products::get).put(products::update))
         .route("/clients", get(clients::list).post(clients::create))
         .route("/clients/{id}", get(clients::get).put(clients::update))
+        .route("/suppliers", get(suppliers::list).post(suppliers::create))
+        .route(
+            "/purchase-orders",
+            get(purchases::list).post(purchases::create),
+        )
+        .route("/purchase-orders/{id}", get(purchases::get))
+        .route("/purchase-orders/{id}/receive", post(purchases::receive))
+        .route("/purchase-orders/{id}/cancel", post(purchases::cancel))
+        .route("/goods-receipts", get(purchases::list_receipts))
+        .route("/payments", get(finance::list_payments))
+        .route("/payment-modes", get(finance::payment_modes))
+        .route(
+            "/expenses",
+            get(finance::list_expenses).post(finance::create_expense),
+        )
+        .route("/charge-types", get(finance::charge_types))
         .route("/invoices", get(invoices::list).post(invoices::create))
         .route("/invoices/{id}", get(invoices::get))
         .route("/invoices/{id}/normalize", post(invoices::normalize))
@@ -95,4 +114,7 @@ pub fn router() -> Router<Arc<AppState>> {
             get(stock::movements).post(stock::post_movement),
         )
         .route("/users", get(users::list).post(users::create))
+        .route("/users/{id}", axum::routing::put(users::update))
+        .route("/users/{id}/reset-password", post(users::reset_password))
+        .route("/roles", get(users::list_roles))
 }

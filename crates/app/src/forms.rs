@@ -18,6 +18,7 @@ pub struct Cancelled;
 pub enum FormKind {
     Client,
     Product,
+    Supplier,
 }
 
 const TAX_GROUPS: [TaxGroup; 5] = [
@@ -46,22 +47,23 @@ pub struct CreateForm {
 impl CreateForm {
     pub fn new(kind: FormKind, client: Client, cx: &mut Context<Self>) -> Self {
         let is_client = kind == FormKind::Client;
+        let is_supplier = kind == FormKind::Supplier;
         let name = cx.new(|cx| {
             TextInput::new(
-                if is_client {
-                    "ex. Boutique Mensah"
-                } else {
-                    "ex. Sac de riz 25 kg"
+                match kind {
+                    FormKind::Client => "ex. Boutique Mensah",
+                    FormKind::Supplier => "ex. SICA Céréales",
+                    FormKind::Product => "ex. Sac de riz 25 kg",
                 },
                 cx,
             )
         });
         let extra1 = cx.new(|cx| {
             let t = TextInput::new(
-                if is_client {
-                    "13 chiffres (facultatif)"
-                } else {
-                    "ex. RIZ-25"
+                match kind {
+                    FormKind::Client => "13 chiffres (facultatif)",
+                    FormKind::Supplier => "ex. 97 00 00 00",
+                    FormKind::Product => "ex. RIZ-25",
                 },
                 cx,
             );
@@ -73,16 +75,25 @@ impl CreateForm {
         });
         let extra2 = cx.new(|cx| {
             let t = TextInput::new(
-                if is_client {
-                    "ex. 97 00 00 00"
-                } else {
-                    "ex. 15000"
+                match kind {
+                    FormKind::Client => "ex. 97 00 00 00",
+                    FormKind::Supplier => "ex. contact@fournisseur.bj",
+                    FormKind::Product => "ex. 15000",
                 },
                 cx,
             );
-            t.numeric(!is_client)
+            t.numeric(!is_client && !is_supplier)
         });
-        let extra3 = cx.new(|cx| TextInput::new("ex. contact@exemple.com", cx));
+        let extra3 = cx.new(|cx| {
+            TextInput::new(
+                if is_supplier {
+                    "ex. Cotonou, zone portuaire"
+                } else {
+                    "ex. contact@exemple.com"
+                },
+                cx,
+            )
+        });
         let subs = [&name, &extra1, &extra2, &extra3]
             .into_iter()
             .map(|e| cx.subscribe(e, |this, _e, _s: &Submit, cx| this.save(cx)))
@@ -136,6 +147,17 @@ impl CreateForm {
                     "email": opt(f3),
                 })
             }
+            FormKind::Supplier => {
+                if name.is_empty() {
+                    return self.fail("Indiquez le nom du fournisseur.", cx);
+                }
+                json!({
+                    "name": name,
+                    "phone": opt(f1),
+                    "email": opt(f2),
+                    "address": opt(f3),
+                })
+            }
             FormKind::Product => {
                 if f1.is_empty() {
                     return self.fail(
@@ -164,6 +186,7 @@ impl CreateForm {
         let api = self.client.clone();
         let path = match self.kind {
             FormKind::Client => "/clients",
+            FormKind::Supplier => "/suppliers",
             FormKind::Product => "/products",
         };
         cx.spawn(
@@ -218,26 +241,36 @@ impl Render for CreateForm {
             window.focus(&self.name.read(cx).focus);
         }
         let is_client = self.kind == FormKind::Client;
+        let is_supplier = self.kind == FormKind::Supplier;
         let mut form = card().w(px(520.)).gap_4().child(title(
-            if is_client {
-                "Nouveau client"
-            } else {
-                "Nouveau produit"
+            match self.kind {
+                FormKind::Client => "Nouveau client",
+                FormKind::Supplier => "Nouveau fournisseur",
+                FormKind::Product => "Nouveau produit",
             },
             Some(
                 "Les champs marqués * sont obligatoires. Touche Tab pour passer au champ suivant.",
             ),
         ));
         form = form.child(field(
-            if is_client {
-                "Nom du client *"
-            } else {
-                "Nom du produit *"
+            match self.kind {
+                FormKind::Client => "Nom du client *",
+                FormKind::Supplier => "Nom du fournisseur *",
+                FormKind::Product => "Nom du produit *",
             },
             None,
             self.name.clone(),
         ));
-        if is_client {
+        if is_supplier {
+            form = form
+                .child(field("Téléphone", None, self.extra1.clone()))
+                .child(field("Email", None, self.extra2.clone()))
+                .child(field(
+                    "Adresse",
+                    Some("Utile pour les bons de commande"),
+                    self.extra3.clone(),
+                ));
+        } else if is_client {
             form = form
                 .child(field(
                     "IFU",
